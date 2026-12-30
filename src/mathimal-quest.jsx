@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef, useCallback } from "react";
 import * as THREE from "three";
 import { genGkQuestion, gkTierFor, GK_CATS, GK_BANK } from "./gk.js";
-import { openRoom, makeRoomCode, cleanRoomCode, netMode, NET_PROTOCOL } from "./net.js";
+import { openRoom, makeRoomCode, cleanRoomCode, netMode, NET_PROTOCOL as BASE_PROTOCOL } from "./net.js";
 
 /* ============================================================
    MATHIMAL QUEST
@@ -12,7 +12,18 @@ import { openRoom, makeRoomCode, cleanRoomCode, netMode, NET_PROTOCOL } from "./
 
 /* ---------------- Pixel sprite engine ---------------- */
 
+const NET_PROTOCOL = BASE_PROTOCOL + 1;
+const ISLES = 4;
 const SPRITES = {
+  skiffin:{colors:{a:"#28cee3",b:"#136990",w:"#e1fffa",k:"#142338",y:"#ffcf58"},rows:[
+    "......aa....",".....aba....","...aaaaaaa..","..aawwwwaaa.",".aawkkwwkkw.",".bawwwyywww.",".bbaawwwwaa.","aabbbaaaabb.","ab.bbbbbbb.a","....b...b.ba","...yy...yy..","............"]},
+  coralyn:{colors:{a:"#ff7869",b:"#b63e66",w:"#ffeac4",k:"#241e46",y:"#fbba39"},rows:[
+    ".a.a....a.a.",".aaa.aa.aaa.","..b.aaaa.b..","..baayyaab..","...awwwwa...","..awkwwkwa..","..awwwwwwa..","...baaaab...","..baayyaaab.",".baayyyyaba.",".bb.b..b.bb.","...ww..ww..."]},
+  voltide:{colors:{a:"#9685ff",b:"#4935aa",w:"#ccfcff",k:"#131646",y:"#ffdf42"},rows:[
+    ".....yy.....","....yy......","...ayyyya...","..aaayaaaa..",".abaayaaaba.","aabwwbbwwbaa","abbkwbbwkbba","baabwwwwbaab",".bbbbyybbbb.","..b.y..y.b..",".b.yy..yy.b.","....y..y...."]},
+  reefwarden:{colors:{a:"#27d6a9",b:"#165777",w:"#e2ffce",k:"#132041",y:"#ffb745"},rows:[
+    "y....yy....y","ay..yyyy..ya","bayaayyaayab","bbbaaaaaabbb",".bwwabbawwb.",".bakwaawkab.","..baaaaaab..",".aybbbbbbya.","abyawwwwayba","abyawyywayba",".bbawwwwabb.",".yybbbbbbyy."]},
+
   embercub: {
     colors: { R: "#f97316", r: "#c2410c", c: "#fde68a", k: "#1c1917" },
     rows: [
@@ -470,11 +481,16 @@ const DEX = {
     gift: true,
     evoName: "Mega PokeJosh", evoColors: { R: "#dc2626", r: "#7f1d1d", P: "#e879f9", w: "#fbbf24" },
   },
+  skiffin: {name:"Skiffin", type:"water", hp:24, atk:6, sprite:"skiffin", moves:["Wake Skip","Surf Dash"], evoName:"Sailquill", evoColors:{a:"#417de8",b:"#293488",w:"#acfcff"}},
+  coralyn: {name:"Coralyn", type:"grass", hp:26, atk:6, sprite:"coralyn", moves:["Reef Root","Bloom Surge"], evoName:"Atollora", evoColors:{a:"#ed4799",b:"#88336a",w:"#ffeead"}},
+  voltide: {name:"Voltide", type:"electric", hp:23, atk:8, sprite:"voltide", moves:["Spark Fin","Storm Current"], evoName:"Raystorm", evoColors:{a:"#348ada",b:"#43238a",y:"#fdfe69"}},
+  reefwarden: {name:"Reefwarden", type:"dragon", hp:36, atk:8, sprite:"reefwarden", moves:["Shell Slam","King Tide"], evoName:"Reefwarden", evoColors:{a:"#36ffd9",b:"#39469e",y:"#ffd96c"},legendary:true},
 };
 
 const SPECIES_LIST = Object.keys(DEX);
 const REGULAR_SPECIES = SPECIES_LIST.filter((s) => !DEX[s].legendary && !DEX[s].gift);
-const LEGEND_UNLOCK_COUNT = REGULAR_SPECIES.length; // catch every regular species
+const ORIGINALS = REGULAR_SPECIES.filter(s => !["skiffin","coralyn","voltide"].includes(s));
+const LEGEND_UNLOCK_COUNT = ORIGINALS.length; // catch every regular species
 
 const MON_ID_MAX = 9999999;
 let monUid = 1;
@@ -484,7 +500,7 @@ const nextBattleId = () => battleSeq++;
 
 /* ---------------- Version & persistence ---------------- */
 
-const GAME_VERSION = "v5.3";
+const GAME_VERSION = "v5.4";
 
 /* Player profile: the name shown in the game, and which questions battles ask.
    "maths" = adaptive maths (the original game); "gk" = grown-up general knowledge. */
@@ -502,7 +518,7 @@ const possessive = (n) => (n.endsWith("S") ? `${n}'` : `${n}'S`);
 const QMODES = ["maths", "gk"];
 
 /* Playing together */
-const REGION_NAMES = ["Meadow", "Ember Caves", "Frozen Peaks", "Twin Vault"];
+const REGION_NAMES = ["Meadow", "Ember Caves", "Frozen Peaks", "Twin Vault", "Tideglass Isles"];
 const EMOTES = ["👋", "😄", "👍", "❤️", "🎉", "❓"];
 const monSig = (m) => (m ? [m.id, m.species, m.level, m.xp, m.atk, m.maxHp, m.shiny ? 1 : 0, m.evolved ? 1 : 0].join(".") : "-");
 const monWire = (m) => ({ id: m.id, species: m.species, level: m.level, xp: m.xp, maxHp: m.maxHp, hp: m.hp, atk: m.atk, shiny: !!m.shiny, evolved: !!m.evolved });
@@ -708,6 +724,23 @@ const MAPS = [
   ].map((r) => r.split("")),
 ];
 
+MAPS.push([
+  "WWWWWWWWWWWWWWWWWWWW",
+  "WWGGFGWWWWWWWWGFGGWW",
+  "WGTTGGGWWWWWWGGGTTGW",
+  "WGTTPPGWWWWWWGPPTTGW",
+  "WGGPPPGWWWWWWGPPPGGW",
+  "WWWPWWWWWWWWWWWWPWWW",
+  "WWWPWWWWGGHGWWWWPWWW",
+  "WWWPPPPPPPPPPPPPPWWW",
+  "WWWWWWWGGPPGGWWWWWWW",
+  "WWTTGGGGGPPGGGGGTTWW",
+  "WWTTTGWWWPPWWWGTTTWW",
+  "WWFGGGWWWPPWWWGGGFWW",
+  "WWWWWWWWGPPGWWWWWWWW",
+  "WWWWWWWWWWWWWWWWWWWW"
+].map(r=>r.split("")));
+MAPS[ISLES][4][3]="~"; MAPS[ISLES][4][16]="^";
 const ROWS = MAPS[0].length;
 const COLS = MAPS[0][0].length;
 const SOLID = new Set(["X", "W", "C", "L", "I", "Z"]);
@@ -772,6 +805,8 @@ const RARITY = { common: 60, uncommon: 28, rare: 12 };
 const RARITY_LABEL = { common: "", uncommon: "Uncommon", rare: "RARE" };
 
 const SPAWN_TABLES = {
+  "4-day":[["skiffin","common"],["coralyn","uncommon"],["voltide","rare"]],
+  "4-night":[["voltide","common"],["coralyn","uncommon"],["skiffin","rare"]],
   "0-day": [
     ["thornling", "common"], ["bublip", "common"], ["sparkit", "common"],
     ["embercub", "uncommon"], ["rockle", "uncommon"], ["wispur", "rare"],
@@ -1069,14 +1104,14 @@ function fnv32(s) {
   return h >>> 0;
 }
 
-/* Save code v7: digits and dots only (so capitals don't matter), and it holds
-   EVERYTHING auto-save does — box, items, resources, eggs, exact stats, partial tables. */
+/* Save code v10: digits and dots only (so capitals don't matter), and it holds
+   the checkpoint and nursery lineage plus box, items, resources, eggs, exact stats, partial tables. */
 function encodeFullCode(st) {
   const flags = (st.badge1 ? 1 : 0) + (st.badge2 ? 2 : 0) + (st.champion ? 4 : 0) + (st.xpShare ? 8 : 0);
   const mask = (keys, has) => keys.reduce((acc, k, i) => acc + (has(k) ? Math.pow(2, i) : 0), 0);
   const monNums = (m) => [SPECIES_LIST.indexOf(m.species), m.level, m.xp, m.maxHp, Math.max(0, m.hp), m.atk, (m.shiny ? 1 : 0) + (m.evolved ? 2 : 0)];
   const nums = [
-    9, st.skill, st.coins, flags,
+    10, st.skill, st.coins, flags,
     ...ITEM_KEYS.map((k) => st.inv[k] || 0),
     ...RES_KEYS.map((k) => st.resources[k] || 0),
     st.rivalStage, mask(SPECIES_LIST, (sp) => st.seen[sp]), mask(SPECIES_LIST, (sp) => st.caught[sp]),
@@ -1094,6 +1129,7 @@ function encodeFullCode(st) {
     // v9 additions: question mode, general-knowledge progress, player name (as character codes)
     Math.max(0, QMODES.indexOf(st.qmode)), Math.min(9999999, st.gkCorrect || 0),
     ...(() => { const cps = Array.from(cleanName(st.playerName)).map((ch) => ch.codePointAt(0)); return [cps.length, ...cps]; })(),
+    st.checkpoint?.region ?? 0, st.checkpoint?.x ?? 10, st.checkpoint?.y ?? 12, SPECIES_LIST.indexOf(st.lineage)+1,
   ];
   const body = nums.join(".");
   return "MQ" + body + "Z" + fnv32(body);
@@ -1146,6 +1182,10 @@ function decodeFullCode(n) {
     let nm = ""; for (let k = 0; k < nl; k++) { const c = take(); if (c > 0x10ffff || (c >= 0xd800 && c <= 0xdfff)) throw new Error("name"); nm += String.fromCodePoint(c); }
     raw.playerName = nm;
   }
+  if(n[0]===10){
+    raw.checkpoint={region:take(),x:take(),y:take()};
+    raw.lineage=SPECIES_LIST[take()-1] || null;
+  }
   if (i !== n.length) throw new Error("extra");
   return raw;
 }
@@ -1159,7 +1199,7 @@ function readSaveCode(code) {
     // every number must be a real, sensible whole number (blocks empty or giant values)
     if (!tokens.every((t) => /^\d{1,7}$/.test(t))) return null;
     const n = tokens.map(Number);
-    if (n[0] === 7 || n[0] === 8 || n[0] === 9) {
+    if (n[0] === 7 || n[0] === 8 || n[0] === 9 || n[0] === 10) {
       if (fnv32(m[1]) !== Number(m[2])) return null;
       const state = validateState(decodeFullCode(n));
       return state ? { state, legacy: false } : null;
@@ -1582,7 +1622,7 @@ const MEDALS = [
   { id: "catch1", emoji: "◓", name: "Gotcha!", desc: "Catch a wild Mathimal", coins: 10, need: ["catches", 1] },
   { id: "catch50", emoji: "🎒", name: "Super Catcher", desc: "Catch 50 wild Mathimals", coins: 100, need: ["catches", 50] },
   { id: "sp8", emoji: "📕", name: "Collector", desc: "Catch 8 different species", coins: 50, need: ["species", 8] },
-  { id: "spall", emoji: "📚", name: "Dex Complete", desc: "Catch every regular species", coins: 200, need: ["allRegular", 1] },
+  { id: "spall", emoji: "📚", name: "Original Dex", desc: "Catch the original 14 regular species", coins: 200, need: ["allRegular", 1] },
   { id: "legend", emoji: "⚡", name: "Golden Legend", desc: "Catch Aurion", coins: 200, need: ["legend", 1] },
   { id: "shiny", emoji: "✨", name: "Shiny Hunter", desc: "Own a shiny Mathimal", coins: 75, need: ["shiny", 1] },
   { id: "lv30", emoji: "💪", name: "Strong Bond", desc: "Raise a Mathimal to Lv30", coins: 60, need: ["maxLevel", 30] },
@@ -1595,6 +1635,8 @@ const MEDALS = [
   { id: "duel10", emoji: "🥇", name: "Duel Master", desc: "Win 10 duels", coins: 150, need: ["duelWins", 10] },
   { id: "vault1", emoji: "🏛", name: "Vault Breakers", desc: "Solve the Twin Vault with your partner", coins: 60, need: ["vaultClears", 1] },
   { id: "vault5", emoji: "🗝", name: "Vault Masters", desc: "Solve the Twin Vault 5 times", coins: 150, need: ["vaultClears", 5] },
+  { id:"island3",emoji:"🐚",name:"Tidepool Explorer",desc:"Catch Skiffin, Coralyn and Voltide",coins:100,need:["islandCount",3] },
+  { id:"beacons",emoji:"💎",name:"Keeper of the Reef",desc:"Register Reefwarden in your Dex",coins:150,need:["reef",1] },
 ];
 const MEDAL_IDS = MEDALS.map((m) => m.id);
 const medalProgress = (m, ctx) => { const [k, n] = m.need; return [Math.min(n, ctx[k] || 0), n]; };
@@ -3137,6 +3179,7 @@ function TileView({ ch, x, y }) {
   const base = { position: "absolute", left: x * TILE, top: y * TILE, width: TILE, height: TILE };
   const checker = (x + y) % 2 === 0;
   switch (ch) {
+    case "~": case "^": return <div style={{...base,background:"#143451",color:ch==="~"?"#4bfcff":"#ffac32",fontSize:28,textAlign:"center"}}>◆</div>;
     case "G":
       return <div style={{ ...base, background: checker ? "#7bc96f" : "#74c069" }} />;
     case "T":
@@ -3582,7 +3625,7 @@ export default function App() {
     setCaught((c) => (c[sp] ? c : { ...c, [sp]: true }));
   }, []);
   const caughtCount = Object.keys(caught).length;
-  const regularCaughtCount = REGULAR_SPECIES.filter((s) => caught[s]).length;
+  const regularCaughtCount = ORIGINALS.filter((s) => caught[s]).length;
 
   // Questions get harder as the adventure progresses: Maths Power can't drop
   // below a floor that rises with badges, the championship, and tower feats.
@@ -3630,8 +3673,8 @@ export default function App() {
       topics: TOPIC_IDS.filter((t) => topicBadges[t]).length,
       topicBest: Math.max(0, ...TOPIC_IDS.map((t) => topicProgress[t] || 0)),
       species: caughtCount,
-      allRegular: regularCaughtCount >= REGULAR_SPECIES.length ? 1 : 0,
-      legend: caught.aurion ? 1 : 0,
+      allRegular: regularCaughtCount >= LEGEND_UNLOCK_COUNT ? 1 : 0,
+      legend: caught.aurion ? 1 : 0, islandCount:["skiffin","coralyn","voltide"].filter(k=>caught[k]).length, reef:caught.reefwarden?1:0,
       shiny: all.some((m) => m.shiny) ? 1 : 0,
       maxLevel: all.reduce((mx, m) => Math.max(mx, m.level), 0),
     };
@@ -3766,7 +3809,7 @@ export default function App() {
     setFeats(st.feats || {}); setMedals(st.medals || []); medalsLoadedRef.current = false; awardedRef.current = new Set(st.medals || []);
     setLegendAwake(false);
     const cp = st.checkpoint;
-    const safe = cp && [0,1,2].includes(cp.region) && (!cp.region || st.badge1)
+    const safe = cp && [0,1,2,ISLES].includes(cp.region) && (!cp.region || st.badge1)
       && (cp.region !== 2 || (st.badge2 && Object.keys(st.caught).length >= SPECIES_TO_CATCH))
       && Number.isInteger(cp.x) && Number.isInteger(cp.y) && cp.x >= 0 && cp.x < COLS && cp.y >= 0 && cp.y < ROWS
       && !SOLID.has(MAPS[cp.region][cp.y][cp.x]) && !"<>{}".includes(MAPS[cp.region][cp.y][cp.x]);
@@ -3805,7 +3848,7 @@ export default function App() {
         return nv;
       }),
       giftShiny: () => {
-        const sp = pick(REGULAR_SPECIES);
+        const sp = pick(ORIGINALS);
         const mon = makeMon(sp, Math.max(3, avgLevel), true);
         const dest = handleCatch(mon);
         showToast(`✨ A SHINY ${DEX[sp].name} appeared${dest === "team" ? " and joined your team" : " — sent to your Box"}!`, 3800);
@@ -3901,8 +3944,8 @@ export default function App() {
     if (left.some((n, k) => n === 1 && eggs[k] === 1)) showToast(`🥚 An egg is ready, but your Team and Box are full (${BOX_MAX} in the Box!) — it will wait in your bag.`, 3800);
     setEggs(left.filter((n) => n > 0));
     for (let h = 0; h < hatching; h++) {
-      const missing = REGULAR_SPECIES.filter((sp) => !caught[sp]);
-      const sp = h === 0 && lineage ? lineage : (missing.length && Math.random() < 0.5 ? pick(missing) : pick(REGULAR_SPECIES));
+      const missing = ORIGINALS.filter((sp) => !caught[sp]);
+      const sp = h === 0 && lineage ? lineage : (missing.length && Math.random() < 0.5 ? pick(missing) : pick(ORIGINALS));
       if (h === 0 && lineage) setLineage(null);
       const shiny = Math.random() < 0.1;
       const mon = makeMon(sp, Math.max(3, avgLevel - 2), shiny);
@@ -4015,7 +4058,7 @@ export default function App() {
     const count = floor <= 2 ? 1 : floor <= 5 ? 2 : 3;
     const lvl = Math.min(70, topLevel + Math.floor(floor / 2) + Math.max(0, floor - 5));
     const enemies = Array.from({ length: count }, () =>
-      makeMon(pick(REGULAR_SPECIES), Math.max(1, lvl + ri(-1, 1)))
+      makeMon(pick(ORIGINALS), Math.max(1, lvl + ri(-1, 1)))
     );
     setBattleConfig({
       enemies, kind: "tower",
@@ -4135,7 +4178,7 @@ export default function App() {
     return () => clearTimeout(id);
   }, [emotes]);
 
-  const regionOpen = (r) => r === 0 || (r === 1 && badge1) || (r === 2 && badge1 && badge2 && caughtCount >= SPECIES_TO_CATCH);
+  const regionOpen = (r) => r === 0 || ((r === 1 || r === ISLES) && badge1) || (r === 2 && badge1 && badge2 && caughtCount >= SPECIES_TO_CATCH);
   function goToPartner() {
     if (!partner || partner.gone) return;
     if (partner.scr === "battle") { showToast(`${partnerTag} is in a battle — wait a moment!`); return; }
@@ -4422,13 +4465,23 @@ export default function App() {
   const [coopNote, setCoopNote] = useState(null);
   const COOP_LINK_MS = 3000;
   const RAID_MS = 180000;
+  const beacon = p => p && MAPS[ISLES][p.y]?.[p.x];
+  const linked = partnerOk && region===ISLES && partner.region===ISLES && partner.scr==="world"
+    && ["~^","^~"].includes(beacon(pos)+beacon(partner));
+  function ferry() {
+    if(!badge1){showToast("Win the Number Badge to unlock the ferry.",3200);return}
+    if(coopWait || coopInvite || trade || dgRun || duelWait || dgWait) return;
+    const embark=region!==ISLES;
+    setRiding(null);setRegion(embark?ISLES:0);setPos({x:10,y:12});play("step");
+    showToast(embark?"Tideglass Isles · Walk through reeds to meet three coastal species.":"Back in the Meadow",3600);
+  }
 
-  function inviteCoop(kind) {
+  function inviteCoop(kind, expedition=false) {
     if (!partnerOk || screen !== "world") return;
     if (partner.scr === "battle") { showToast(`${partnerTag} is busy in a battle — try again in a moment!`); return; }
     const id = Math.random().toString(36).slice(2, 9);
-    setCoopWait({ id, kind });
-    netSend({ t: "coopInvite", id, kind });
+    setCoopWait({ id, kind, expedition });
+    netSend({ t: "coopInvite", id, kind, expedition });
     play("select");
     showToast(kind === "raid" ? `👹 Asking ${partnerTag} to join a RAID…` : `⚔ Asking ${partnerTag} for a team battle…`, 3000);
   }
@@ -4439,14 +4492,14 @@ export default function App() {
     netSend(yes ? { t: "coopYes", id: inv0.id, avg: avgLevel } : { t: "coopNo", id: inv0.id });
     if (yes) showToast("Getting ready…", 2000);
   }
-  function buildCoopEnemy(kind, partnerAvg) {
+  function buildCoopEnemy(kind, partnerAvg, expedition) {
     const base = Math.max(avgLevel, clampInt(partnerAvg, 1, MAX_LEVEL, 1));
     let e;
     if (kind === "raid") {
-      const sp = pick(REGULAR_SPECIES);
+      const sp = expedition ? "reefwarden" : pick(ORIGINALS);
       e = makeMon(sp, Math.min(MAX_LEVEL, base + 3), Math.random() < 0.15);
       if (!e.evolved) applyEvolution(e);
-      e.maxHp = Math.min(9999, Math.round(e.maxHp * 8));
+      e.maxHp = Math.min(9999, Math.round(e.maxHp * (expedition ? Math.min(6, 2 + base / 5) : 8)));
     } else {
       const wildRegion = region === VAULT ? 1 : region; // inside the Twin Vault, team battles borrow the Ember Caves' Mathimals
       const roll = rollWild(wildRegion, night);
@@ -4466,7 +4519,7 @@ export default function App() {
     setTrade(null); setGiftOpen(false); setNetOpen(false); setEmoteBar(false); setCoopInvite(null); setCoopWait(null);
     setBattleConfig({
       enemies: [enemy], kind: kind === "raid" ? "raid" : "coop",
-      trainerName: kind === "raid" ? "👹 RAID BOSS" : `⚔ TEAM BATTLE with ${partnerTag}`,
+      trainerName: enemy.species==="reefwarden"?"🌊 REEFWARDEN":kind === "raid" ? "👹 RAID BOSS" : `⚔ TEAM BATTLE with ${partnerTag}`,
       coop: { id, kind, owner, endsAt: endsAt || null }, battleId: nextBattleId(),
     });
     setScreen("battle");
@@ -4501,7 +4554,7 @@ export default function App() {
     switch (m.t) {
       case "coopInvite":
         if (!partnerOkNow() || screen !== "world" || trade || coopWait || duelSetup || duelWait || dgInvite || dgWait || dgPad || dgLock) { netSend({ t: "coopNo", id: m.id, busy: true }); break; }
-        setCoopInvite({ id: m.id, kind: m.kind === "raid" ? "raid" : "team" });
+        setCoopInvite({ id: m.id, expedition:!!m.expedition, kind: m.kind === "raid" ? "raid" : "team" });
         play("encounter");
         break;
       case "coopNo":
@@ -4513,7 +4566,8 @@ export default function App() {
         break;
       case "coopYes": {
         if (!coopWait || coopWait.id !== m.id || screen !== "world") { netSend({ t: "coopCancel", id: m.id }); break; }
-        const enemy = buildCoopEnemy(coopWait.kind, m.avg);
+        if(coopWait.expedition&&!linked){setCoopWait(null);netSend({t:"coopCancel",id:m.id});showToast("Both beacons must stay lit.");break}
+        const enemy = buildCoopEnemy(coopWait.kind, m.avg, coopWait.expedition);
         const endsIn = coopWait.kind === "raid" ? RAID_MS : 0;
         netSend({ t: "coopStart", id: m.id, kind: coopWait.kind, enemy: monWire(enemy), endsIn });
         startCoopBattle({ id: m.id, kind: coopWait.kind, enemy, endsAt: endsIn ? Date.now() + endsIn : null, owner: true });
@@ -4946,7 +5000,7 @@ export default function App() {
       if (riding && region !== VAULT) {
         const fx2 = nx + dx, fy2 = ny + dy;
         const midTile = MAPS[region][ny][nx];
-        const plain = !"HDEQVMKYOU><}{$@%#J".includes(midTile);
+        const plain = !"HDEQVMKYOU><}{$@%#J~^".includes(midTile);
         if (plain && fx2 >= 0 && fy2 >= 0 && fx2 < COLS && fy2 < ROWS && !SOLID.has(MAPS[region][fy2][fx2])) {
           nx = fx2; ny = fy2;
         }
@@ -5089,7 +5143,7 @@ export default function App() {
         return;
       }
       // send back to the region they blacked out in, near its heal/start
-      setPos(region === 2 ? { x: 14, y: 10 } : region === 1 ? { x: 16, y: 11 } : { x: 10, y: 12 });
+      setPos(region === ISLES ? {x:10,y:7} : region === 2 ? { x: 14, y: 10 } : region === 1 ? { x: 16, y: 11 } : { x: 10, y: 12 });
       setScreen("world");
       showToast(
         kind.startsWith("elite") || kind === "grandmaster"
@@ -5260,7 +5314,7 @@ export default function App() {
             {autoSnap && autoSnap.playerName !== DEFAULT_NAME ? <>{possessive(autoSnap.playerName)}<br /></> : null}MATHIMAL QUEST
           </div>
           <div style={{ fontFamily: FONT, fontSize: 9, color: "#fb923c", marginTop: 10 }}>
-            ★ Episode 3: The Frozen Peaks ★
+            ★ Episode 4: Tideglass Isles ★
           </div>
           {autoSnap ? (
             <>
@@ -5484,7 +5538,7 @@ export default function App() {
           onTopicProgress={handleTopicProgress}
           onGkCorrect={() => setGkCorrect((n) => n + 1)}
           use3D={use3D}
-          region={region === VAULT ? 1 : region}
+          region={region === VAULT ? 1 : region === ISLES ? 0 : region}
           isNight={night}
           onEnd={onDuelEnd}
         />
@@ -5509,7 +5563,7 @@ export default function App() {
           isNight={night}
           rarity={battleConfig.rarity}
           use3D={use3D}
-          region={region === VAULT ? 1 : region}
+          region={region === VAULT ? 1 : region === ISLES ? 0 : region}
           xpShare={xpShare}
           lucky={luckyWins > 0}
           onCatch={handleCatch}
@@ -5681,6 +5735,11 @@ export default function App() {
             {!hudMin && (
               <>
                 <div style={{ fontSize: 7, color: "#fbbf24", marginBottom: 5 }}>🪙 {coins} · 📕 {caughtCount}/{SPECIES_LIST.length}</div>
+                {region===ISLES&&<div style={{maxWidth:165,font:"bold 12px/1.4 system-ui",color:"#a1f5ec",marginBottom:6}}>
+                  TIDEGLASS · {["skiffin","coralyn","voltide"].filter(k=>caught[k]).length}/3 caught
+                  <div style={{color:"#fef3cc"}}>{caught.reefwarden?"★ Reefwarden recruited":linked?"Both beacons lit!": "Two players · stand on opposite north diamonds."}</div>
+                  {linked&&!coopWait&&!coopInvite&&<button style={hudBtn} onClick={()=>inviteCoop("raid",true)}>Summon Reefwarden</button>}
+                </div>}
                 {(eggs.length > 0 || luckyWins > 0 || xpShare) && (
                   <div style={{ fontSize: 7, color: "#fcd34d", marginBottom: 5 }}>
                     {eggs.length > 0 && `🥚 ${eggs.map((n) => n).join("/")} steps `}
@@ -5712,6 +5771,7 @@ export default function App() {
                   }} style={{ ...hudBtn, background: riding ? "#166534" : hudBtn.background }}>
                     {riding ? "🐾 HOP OFF" : "🐾 RIDE"}
                   </button>
+                  {(region===0||region===ISLES)&&<button style={{...hudBtn,background:"#136066"}} onClick={ferry}>{region===ISLES?"⚓ HOME":"⚓ ISLES"}</button>}
                   <button onClick={() => { play("select"); toggle3D(); }} style={hudBtn}>{use3D ? "🧊 3D" : "🟦 2D"}</button>
                   <button onClick={() => { play("select"); setCardOpen(true); }} style={hudBtn}>🎴 CARD</button>
                   <button onClick={() => { play("select"); setDexOpen(true); }} style={hudBtn}>📕 DEX</button>
@@ -6127,7 +6187,7 @@ export default function App() {
             <Modal>
               <div style={{ fontSize: 28, marginBottom: 6 }}>{coopInvite.kind === "raid" ? "👹" : "⚔"}</div>
               <div style={{ fontSize: 11, color: "#1f2937", lineHeight: 1.9, marginBottom: 8 }}>
-                {partner ? partner.name : "YOUR PARTNER"} wants {coopInvite.kind === "raid" ? "to take on a RAID BOSS" : "a TEAM BATTLE"}!
+                {partner ? partner.name : "YOUR PARTNER"} wants {coopInvite.expedition ? "to challenge REEFWARDEN" : coopInvite.kind === "raid" ? "to take on a RAID BOSS" : "a TEAM BATTLE"}!
               </div>
               <div style={{ fontSize: 7.5, color: "#4b5563", lineHeight: 2, marginBottom: 14 }}>
                 {coopInvite.kind === "raid"
@@ -6366,7 +6426,7 @@ export default function App() {
                 <div style={{ fontSize: 9, color: "#1f2937", marginBottom: 10 }}>⭐ TRAINER UPGRADES</div>
                 {[
                   { id: "nursery", label: "🌱 Nursery egg", price: 150,
-                    note: "First two regular teammates become parents. Hatch one parent species in 25 steps. Empty egg bag needed. Use autosave to retain lineage.",
+                    note: "First two regular teammates become parents. Hatch one parent species in 25 steps. Empty egg bag needed. Lineage travels with your save code.",
                     disabled: eggs.length > 0 || team.length < 2 || !team.slice(0,2).every(m => REGULAR_SPECIES.includes(m.species)),
                     buy: () => { setLineage(pick(team.slice(0,2)).species); setEggs([25]); } },
                   { id: "egg", label: "🥚 Mystery Egg", note: `hatches after 40 steps · often a Mathimal you're missing · 10% shiny${eggs.length ? ` · carrying ${eggs.length}/3` : ""}`, price: 250,
@@ -7153,6 +7213,7 @@ const REGION_LOOK = [
   { sky: 0x2c1b17, night: 0x150c0b, base: 0x2e2622, sunC: 0xffb07a, sunI: 1.5, hemiSky: 0xffcfa8, hemiGround: 0x3b2a22, hemiI: 1.1, fog: [12, 32] },
   { sky: 0xcfe7f6, night: 0x0c1a35, base: 0xdbe9f3, sunC: 0xffffff, sunI: 2.3, hemiSky: 0xffffff, hemiGround: 0xbcd3e6, hemiI: 1.5, fog: [18, 42] },
   { sky: 0x1d1338, night: 0x130c26, base: 0x2a2140, sunC: 0xe2d4ff, sunI: 1.9, hemiSky: 0xe6dcff, hemiGround: 0x332850, hemiI: 1.35, fog: [14, 36] }, // Twin Vault
+  {sky:0xffd7ae,night:0x122752,base:0x178ba4,sunC:0xffe3c4,sunI:2.3,hemiSky:0xfff2df,hemiGround:0x237a89,hemiI:1.5,fog:[19,44]},
 ];
 
 /* ---------------------------- WORLD ---------------------------- */
@@ -7368,6 +7429,7 @@ class WorldScene extends VoxScene {
       snowBlade: ["#9cc8f0", "#b5d8f5", "#86b9e6"],
       leaf: ["#2e7d32", "#357f37", "#3c8f3e", "#2a6f2e", "#43973f"],
     };
+    if(region===ISLES) Object.assign(PAL,{grass:["#68d9b5","#53c9a9"],tall:["#168b84","#1c9787"],bladeC:["#0ba89c","#35cdb0","#ff867c"],path:["#f2c883","#ffe1ac"],dirt:"#ac7248"});
     const ground = (x, z, cap, dirt, top = 0) => {
       S.add(x, top - 0.7, z, 1, 1.0, 1, dirt);
       S.add(x, top - 0.1, z, 1, 0.2, 1, cap);
@@ -7406,6 +7468,13 @@ class WorldScene extends VoxScene {
             S.add(fx, 0.22, fz, 0.13, 0.08, 0.13, pickC(fc, srand(i, x, z)));
           }
           break;
+        }
+        case "~": case "^": {
+          const light=ch==="~"?"#4bfcff":"#ffac32";
+          ground(x,z,"#163645",PAL.dirt);
+          G.add(x,0.035,z,0.89,0.07,0.89,light);
+          S.add(x,0.08,z,0.63,0.04,0.63,"#1b4261");
+          G.add(x,0.15,z,0.28,0.26,0.28,light,0.75);break;
         }
         case "P": ground(x, z, pickC(PAL.path, r), PAL.dirt, -0.04); break;
         case "W":
