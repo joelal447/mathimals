@@ -1033,6 +1033,8 @@ function validateState(raw) {
     skill: clampInt(raw.skill, 1, 10, 2),
     luckyWins: clampInt(raw.luckyWins, 0, 999, 0),
     xpShare: raw.xpShare === true,
+    checkpoint: raw.checkpoint,
+    lineage: REGULAR_SPECIES.includes(raw.lineage) && eggs.length ? raw.lineage : null,
     playerName: cleanName(raw.playerName),
     qmode: QMODES.includes(raw.qmode) ? raw.qmode : "maths",
     gkCorrect: clampInt(raw.gkCorrect, 0, 9999999, 0),
@@ -1228,6 +1230,17 @@ function wordProblem(L) {
   L10 2-step (× then +); ×/÷ to 12; harder missing-number
 */
 function genQuestion(level, topics = null, progress = {}) {
+  const first = rollQuestion(level, topics, progress);
+  if (first.choices || Math.random() >= 0.5) return first;
+  const target = window.focusSkill();
+  if (!target) return first;
+  for (let i = 0; i < 12; i++) {
+    const candidate = rollQuestion(level);
+    if ((candidate.table ? candidate.table + "× table" : candidate.op) === target) return candidate;
+  }
+  return first;
+}
+function rollQuestion(level, topics = null, progress = {}) {
   // Topics won at a Topic Gym join the mix in wild/trainer battles (about 1 in 4 questions)
   if (topics && topics.length && Math.random() < 0.25) return genTopicQuestion(pick(topics), level, progress);
   const L = Math.max(1, Math.min(10, level));
@@ -2078,6 +2091,7 @@ function Battle({ team, setTeam, enemyQueue, kind, trainerName, skill, setSkill,
     const correct = !timedOut && (isMC
       ? String(val) === String(question.answer) || sameFraction(val, question.answer)
       : Number(val) === question.answer);
+    window.noteResult(question, correct);
     recordStat(question.op, correct, elapsed);
     setTurns((t) => t + 1);
     if (correct && question.table && onTableProgress) onTableProgress(question.table);
@@ -2714,6 +2728,7 @@ function Duel({ cfg, send, msgRef, connected, partnerName, qmode, skill, gkCorre
     const correct = !timedOut && (isMC
       ? String(val) === String(question.answer) || sameFraction(val, question.answer)
       : Number(val) === question.answer);
+    window.noteResult(question, correct);
     recordStat(question.op, correct, elapsed);
     if (correct && question.table && onTableProgress) onTableProgress(question.table);
     if (correct && TOPIC_GEN[question.op] && onTopicProgress) onTopicProgress(question.op);
@@ -3392,6 +3407,7 @@ export default function App() {
   useEffect(() => { coinsRef.current = coins; }, [coins]);
   useEffect(() => { invRef.current = inv; }, [inv]);
   const [rivalStage, setRivalStage] = useState(0);
+  const [lineage, setLineage] = useState(null);
   const [steps, setSteps] = useState(0);
   const [seen, setSeen] = useState({});
   const [caught, setCaught] = useState({});
@@ -3725,11 +3741,11 @@ export default function App() {
       sendQueuedAcks(); // confirmations go out only after the change is stored
     }, delay);
     return () => clearTimeout(id);
-  }, [screen, team, box, coins, inv, badge1, badge2, champion, rivalStage, seen, caught, towerBest, tables, skill, redeemed, resources, eggs, luckyWins, xpShare, ownedOutfits, outfit, topicBadges, topicProgress, feats, medals, playerName, qmode, gkCorrect, txLog, pendingTx, duelRec, vaultRec]);
+  }, [screen, team, box, coins, inv, badge1, badge2, champion, rivalStage, seen, caught, towerBest, tables, skill, redeemed, resources, eggs, luckyWins, xpShare, ownedOutfits, outfit, topicBadges, topicProgress, feats, medals, playerName, qmode, gkCorrect, txLog, pendingTx, duelRec, vaultRec, pos, region, lineage]);
 
   // Everything that makes up an adventure — used for auto-save AND save codes.
   function durableState() {
-    return { team, box, coins, inv, badge1, badge2, champion, rivalStage, seen, caught, towerBest, tables, skill, redeemed, resources, eggs, luckyWins, xpShare, ownedOutfits, outfit, topicBadges, topicProgress, feats, medals, playerName, qmode, gkCorrect, txLog, pendingTx, duelRec, vaultRec };
+    return { lineage, checkpoint: region === VAULT ? null : { region, ...pos }, team, box, coins, inv, badge1, badge2, champion, rivalStage, seen, caught, towerBest, tables, skill, redeemed, resources, eggs, luckyWins, xpShare, ownedOutfits, outfit, topicBadges, topicProgress, feats, medals, playerName, qmode, gkCorrect, txLog, pendingTx, duelRec, vaultRec };
   }
 
   // Apply a state that has ALREADY passed validateState().
@@ -3749,7 +3765,13 @@ export default function App() {
     setDgRun(null); setDgPad(null); setDgLock(null);
     setFeats(st.feats || {}); setMedals(st.medals || []); medalsLoadedRef.current = false; awardedRef.current = new Set(st.medals || []);
     setLegendAwake(false);
-    setRegion(0); setPos({ x: 10, y: 12 }); setSteps(0);
+    const cp = st.checkpoint;
+    const safe = cp && [0,1,2].includes(cp.region) && (!cp.region || st.badge1)
+      && (cp.region !== 2 || (st.badge2 && Object.keys(st.caught).length >= SPECIES_TO_CATCH))
+      && Number.isInteger(cp.x) && Number.isInteger(cp.y) && cp.x >= 0 && cp.x < COLS && cp.y >= 0 && cp.y < ROWS
+      && !SOLID.has(MAPS[cp.region][cp.y][cp.x]) && !"<>{}".includes(MAPS[cp.region][cp.y][cp.x]);
+    setLineage(st.lineage || null);
+    setRegion(safe ? cp.region : 0); setPos(safe ? { x: cp.x, y: cp.y } : { x: 10, y: 12 }); setSteps(0);
     play("caught");
     setScreen("world");
     if (st.healed) setTimeout(() => showToast("💗 Your team was resting — everyone is healed and ready!", 3500), 300);
@@ -3880,7 +3902,8 @@ export default function App() {
     setEggs(left.filter((n) => n > 0));
     for (let h = 0; h < hatching; h++) {
       const missing = REGULAR_SPECIES.filter((sp) => !caught[sp]);
-      const sp = missing.length && Math.random() < 0.5 ? pick(missing) : pick(REGULAR_SPECIES);
+      const sp = h === 0 && lineage ? lineage : (missing.length && Math.random() < 0.5 ? pick(missing) : pick(REGULAR_SPECIES));
+      if (h === 0 && lineage) setLineage(null);
       const shiny = Math.random() < 0.1;
       const mon = makeMon(sp, Math.max(3, avgLevel - 2), shiny);
       const dest = handleCatch(mon);
@@ -5199,6 +5222,7 @@ export default function App() {
   /* ----- screens ----- */
 
   // Keep the newest full state handy so a closing tab (or another tab taking over) can save it instantly
+  window.gameScreen = frozen || (screen === "world" && (gymPrompt || elitePrompt || rivalPrompt || shopOpen || saveOpen || dashOpen || dexOpen || boxOpen || towerPrompt || tablesOpen || cardOpen || minePrompt || craftOpen || topicPrompt || medalsOpen || netOpen || trade || giftOpen || coopInvite || duelSetup || dgPrompt || dgInvite || dgPad || dgLock)) ? "panel" : screen;
   latestSaveRef.current = screen !== "title" && screen !== "starter" && team.length ? { v: 2, ...durableState() } : null;
 
   if (frozen) {
@@ -6341,6 +6365,10 @@ export default function App() {
               <div style={{ borderTop: "3px dashed #d1d5db", marginTop: 12, paddingTop: 12 }}>
                 <div style={{ fontSize: 9, color: "#1f2937", marginBottom: 10 }}>⭐ TRAINER UPGRADES</div>
                 {[
+                  { id: "nursery", label: "🌱 Nursery egg", price: 150,
+                    note: "First two regular teammates become parents. Hatch one parent species in 25 steps. Empty egg bag needed. Use autosave to retain lineage.",
+                    disabled: eggs.length > 0 || team.length < 2 || !team.slice(0,2).every(m => REGULAR_SPECIES.includes(m.species)),
+                    buy: () => { setLineage(pick(team.slice(0,2)).species); setEggs([25]); } },
                   { id: "egg", label: "🥚 Mystery Egg", note: `hatches after 40 steps · often a Mathimal you're missing · 10% shiny${eggs.length ? ` · carrying ${eggs.length}/3` : ""}`, price: 250,
                     disabled: eggs.length >= 3, buy: () => setEggs((e) => [...e, 40]) },
                   { id: "lucky", label: "🍀 Lucky Egg", note: `double XP for your next 10 wins${luckyWins ? ` · ${luckyWins} left` : ""}`, price: 300,
@@ -8126,3 +8154,73 @@ function Battle3D({ enemy, active, region, isNight, kind, enemyHurt, playerHurt,
 }
 
 if (typeof window !== "undefined") window.__mqDebug = { world: () => _worldScene, battle: () => _battleScene, MAPS, quality: QUALITY, readSaveCode, encodeFullCode, validateState, fnv32, dgClue, dgNewRun, genTopicQuestion, genQuestion, TOPICS, MEDALS, medalEarned, progressTier, sameFraction, BOX_MAX, BOX_STORE_MAX, rewardHash, REWARD_CODES, genGkQuestion, gkTierFor, GK_BANK, cleanName };
+
+// Device-local practice, profiles and touch controls
+(()=>{
+ const ember=document.title.includes('Emberdeep'),slot=new URLSearchParams(location.search).get('slot'),id=/^[2-9]$/.test(slot)?slot:'1',key=(ember?'emberdeep-save-v1':'mathimal-quest-autosave')+(id==='1'?'':'-slot'+id),logKey=key+'-practice1';
+ const read=(k,f)=>{try{return JSON.parse(localStorage.getItem(k))??f}catch{return f}};
+ const stats=read(logKey,{skills:{},queue:[],count:0});
+ function persist(){try{localStorage.setItem(logKey,JSON.stringify(stats))}catch{}}
+ window.focusSkill=()=>Object.entries(stats.skills).filter(([k,v])=>v.n>=4&&v.right/v.n<0.8).sort((a,b)=>a[1].right/a[1].n-b[1].right/b[1].n)[0]?.[0];
+ window.noteResult=(q,ok)=>{
+ try{
+ const skill=q.sub|| (q.table?q.table+'× table':q.op||'Mixed'),a=stats.skills[skill]??={n:0,right:0};
+ a.n++;if(ok)a.right++;stats.count++;
+ const text=q.prompt||q.text;
+ if(!ok&&!q.svg&&!q.diagram&&q.type!=='lock'&&text&&!/<[^>]+>/.test(text)&&!q.art&&!q.html&&!q.visual){
+ stats.queue=stats.queue.filter(v=>v.text!==text);
+ stats.queue.push({text,answer:String(q.answer),explain:String(q.explain||''),due:stats.count+3,time:Date.now()+600000,step:0});stats.queue=stats.queue.slice(-40)}
+ persist()
+ }catch{}};
+ const button=(host,label,fn)=>{let b=document.createElement('button');b.textContent=label;b.onclick=fn;host.append(b);return b};
+ const dlg=document.createElement('dialog');dlg.id='journey';document.body.append(dlg);
+ const dock=document.createElement('div');dock.id='dock';document.body.append(dock);
+ const css=document.createElement('style');css.textContent=`
+ #dock{position:fixed;bottom:5px;left:5px;z-index:99999}#journey{margin:auto;background:#10243b;color:#ecf7ff;font:16px/1.5 system-ui;padding:20px;border:1px solid #5885a6;border-radius:18px;max-height:85dvh;width:min(92vw,420px);overflow:auto;box-sizing:border-box;touch-action:pan-y}#journey::backdrop{background:#060e20cc}
+ #dock button,#journey button,#pad button{font:bold 14px system-ui;background:#184668;color:white;border:1px solid #719db2;border-radius:12px;padding:9px;margin:3px;min-height:40px;touch-action:manipulation;cursor:pointer}
+ #journey button:hover,#pad button:active{background:#126a64}#journey h2{color:#8de6cd;font-size:20px;margin:12px 0}#journey input{width:95%;padding:10px;color:#12243a;background:white;font-size:16px;user-select:text}
+ #pad{position:fixed;bottom:12px;right:12px;z-index:9000;display:grid;grid-template-columns:repeat(3,48px);touch-action:none}#pad button{margin:1px;height:46px;font-size:21px;background:#123352dd}
+ @media(pointer:coarse){#root button{min-height:42px;min-width:42px}} `;document.head.append(css);
+ const line=(txt,tag='p')=>{let el=document.createElement(tag);el.textContent=txt;dlg.append(el);return el};
+ function menu(){
+ dlg.replaceChildren();button(dlg,'Close ×',()=>dlg.close());line('Player '+id+' · Choose a save','h2');
+ for(let i=1;i<=9;i++){const k=key.replace(/-slot\d$/,'')+(i===1?'':'-slot'+i),s=read(k,null);
+ if(i<=3||s||i==id||i===4)button(dlg,i+' · '+(s?.playerName||s?.name||'New'),()=>{if(i==id)return dlg.close();let u=new URL(location);u.searchParams.set('slot',i);location.assign(u)})}
+ line('Learning report','h2');line('First attempts in Emberdeep or battle answers in Mathimals, recorded on this device since the upgrade.');
+ for(const [k,v] of Object.entries(stats.skills).sort((a,b)=>a[1].right/a[1].n-b[1].right/b[1].n))line(k+' · '+v.right+'/'+v.n+' · '+Math.round(100*v.right/v.n)+'%');
+ if(window.focusSkill())line('Practise next · '+window.focusSkill());if(!stats.count)line('Answer questions to begin.');
+ const due=stats.queue.filter(v=>v.due<=stats.count||Date.now()>=v.time);
+ if(due.length)button(dlg,'Review missed questions ('+due.length+')',()=>review(due.slice(0,5)));
+ else if(stats.queue.length)line('Review unlocks after a few more questions.');
+ if(ember){line('Restore a checkpoint','h2');const history=read(key+'-history',[]);
+ if(!history.length)line('Checkpoints appear as you play.');
+ for(const h of history)button(dlg,new Date(h.at).toLocaleString()+' · '+h.state.xp+' XP',()=>{if(confirm('Restore this checkpoint and reload?'))window.restoreRun(h.state)})}
+ else line('Use Earlier Saves on the title screen to restore progress.');
+ }
+ function review(list){
+ dlg.replaceChildren();button(dlg,'Back',menu);const q=list.shift();if(!q){line('Review complete!','h2');return}
+ line(q.text,'h2');let input=document.createElement('input');dlg.append(input);input.focus();
+ let check=button(dlg,'Check',()=>{if(!input.value.trim())return;check.remove();input.disabled=true;
+ const ok=input.value.trim().toLowerCase()===q.answer.trim().toLowerCase();
+ line((ok?'Correct! ':'Answer · '+q.answer+' ')+q.explain);
+ q.step=ok?q.step+1:0;q.due=stats.count+[3,12,36][q.step];q.time=Date.now()+[600000,86400000,259200000][q.step];
+ if(q.step>=3)stats.queue=stats.queue.filter(v=>v!==q);persist();button(dlg,'Next →',()=>review(list))});
+ input.onkeydown=e=>{if(e.key==='Enter')check.click()}
+ }
+ window.addEventListener('keydown',e=>{if(dlg.open)e.stopPropagation()},true);
+ const launch=button(dock,'Player '+id+' · Progress',()=>{dlg.showModal();menu()});
+ let pad=document.createElement('div');pad.id='pad';document.body.append(pad);
+ if(!ember)for(const [key,icon,col,row] of [['ArrowUp','▲',2,1],['ArrowLeft','◀',1,2],['ArrowDown','▼',2,2],['ArrowRight','▶',3,2]]){
+ let timer;const move=()=>window.dispatchEvent(new KeyboardEvent('keydown',{key,code:key,bubbles:true}));
+ const b=button(pad,icon,()=>{});b.style.gridArea=row+' / '+col;b.ariaLabel=key;
+ b.onpointerdown=e=>{e.preventDefault();b.setPointerCapture(e.pointerId);clearInterval(timer);move();timer=setInterval(()=>{if(!b.offsetWidth||dlg.open)clearInterval(timer);else move()},190)};
+ b.onpointerup=b.onpointercancel=b.onlostpointercapture=()=>clearInterval(timer);window.addEventListener('blur',()=>clearInterval(timer))}
+ let start=Date.now();
+ setInterval(()=>{
+ const home=ember?!document.querySelector('#welcome').classList.contains('hidden'):window.gameScreen==='title';
+ const world=!ember&&window.gameScreen==='world';
+ dock.style.display=home||world?'block':'none';
+ pad.style.display=world&&matchMedia('(pointer:coarse)').matches?'grid':'none';
+ if(Date.now()-start>1200000)launch.textContent='20 min · Take a break';
+ },180);
+})();
