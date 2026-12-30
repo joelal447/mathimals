@@ -1,6 +1,10 @@
 import React, { useState, useEffect, useRef, useCallback } from "react";
 import * as THREE from "three";
 import { genGkQuestion, gkTierFor, GK_CATS, GK_BANK } from "./gk.js";
+import { modelFor, ShowMe, ReviewCard, strategyQuestion, strategiesFor } from "./learn.jsx";
+import { PROJECTS, PROJECT_IDS, HarbourPanel, emptyHarbour, cleanHarbour } from "./harbour.jsx";
+import { VOYAGES, VoyagePanel, genLeg } from "./voyage.jsx";
+import { createRoot } from "react-dom/client";
 import { openRoom, makeRoomCode, cleanRoomCode, netMode, NET_PROTOCOL as BASE_PROTOCOL } from "./net.js";
 
 /* ============================================================
@@ -12,7 +16,7 @@ import { openRoom, makeRoomCode, cleanRoomCode, netMode, NET_PROTOCOL as BASE_PR
 
 /* ---------------- Pixel sprite engine ---------------- */
 
-const NET_PROTOCOL = BASE_PROTOCOL + 1;
+const NET_PROTOCOL = BASE_PROTOCOL + 2; // v5.5: no speed in duels, raids or team-ups
 const ISLES = 4;
 const SPRITES = {
   skiffin:{colors:{a:"#28cee3",b:"#136990",w:"#e1fffa",k:"#142338",y:"#ffcf58"},rows:[
@@ -500,7 +504,7 @@ const nextBattleId = () => battleSeq++;
 
 /* ---------------- Version & persistence ---------------- */
 
-const GAME_VERSION = "v5.4";
+const GAME_VERSION = "v5.5";
 
 /* Player profile: the name shown in the game, and which questions battles ask.
    "maths" = adaptive maths (the original game); "gk" = grown-up general knowledge. */
@@ -734,7 +738,7 @@ MAPS.push([
   "WWWPWWWWGGHGWWWWPWWW",
   "WWWPPPPPPPPPPPPPPWWW",
   "WWWWWWWGGPPGGWWWWWWW",
-  "WWTTGGGGGPPGGGGGTTWW",
+  "WWTTGGGG&PP*GGGGTTWW",
   "WWTTTGWWWPPWWWGTTTWW",
   "WWFGGGWWWPPWWWGGGFWW",
   "WWWWWWWWGPPGWWWWWWWW",
@@ -767,7 +771,6 @@ const DG_GATE = { x: 3, y: 5 }; // where the gate stands in the Meadow
 const DG_SEQ_LEN = 5;
 const DG_CHARGES = 3;
 const dgTiles = (pred) => { const out = []; MAPS[VAULT].forEach((row, y) => row.forEach((ch, x) => { if (pred(ch)) out.push({ x, y, ch }); })); return out; };
-const dgTime = (s) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
 /* A fresh code and colour pattern for every run */
 function dgNewRun() {
   const code = [ri(0, 9), ri(0, 9), ri(0, 9)];
@@ -985,7 +988,7 @@ const ITEM_MAX = 999;
 const RES_MAX = 99999;
 const addCap = (have, n, max) => Math.min(max, (have || 0) + n);
 const ITEM_KEYS = ["potion", "superpotion", "greatball", "megaball", "duskball", "netball", "timerball", "healball"];
-const ITEM_NAMES = { potion: "Potion", superpotion: "Super Potion", greatball: "Great Ball", megaball: "Mega Ball", duskball: "Dusk Ball", netball: "Net Ball", timerball: "Timer Ball", healball: "Heal Ball" };
+const ITEM_NAMES = { potion: "Potion", superpotion: "Super Potion", greatball: "Great Ball", megaball: "Mega Ball", duskball: "Dusk Ball", netball: "Net Ball", timerball: "Patience Ball", healball: "Heal Ball" };
 const RES_KEYS = ["wood", "ore", "crystal"];
 const TABLE_NUMS = [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12];
 const BACKUP_KEY = "mathimal-quest-autosave-previous" + SAVE_SLOT;
@@ -1069,6 +1072,8 @@ function validateState(raw) {
     luckyWins: clampInt(raw.luckyWins, 0, 999, 0),
     xpShare: raw.xpShare === true,
     checkpoint: raw.checkpoint,
+    harbour: cleanHarbour(raw.harbour),
+    voyages: clampInt(raw.voyages, 0, VOYAGES.length, 0),
     lineage: REGULAR_SPECIES.includes(raw.lineage) && eggs.length ? raw.lineage : null,
     playerName: cleanName(raw.playerName),
     qmode: QMODES.includes(raw.qmode) ? raw.qmode : "maths",
@@ -1104,14 +1109,14 @@ function fnv32(s) {
   return h >>> 0;
 }
 
-/* Save code v10: digits and dots only (so capitals don't matter), and it holds
+/* Save code v11 (adds the harbour, voyages and learning feats): digits and dots only (so capitals don't matter), and it holds
    the checkpoint and nursery lineage plus box, items, resources, eggs, exact stats, partial tables. */
 function encodeFullCode(st) {
   const flags = (st.badge1 ? 1 : 0) + (st.badge2 ? 2 : 0) + (st.champion ? 4 : 0) + (st.xpShare ? 8 : 0);
   const mask = (keys, has) => keys.reduce((acc, k, i) => acc + (has(k) ? Math.pow(2, i) : 0), 0);
   const monNums = (m) => [SPECIES_LIST.indexOf(m.species), m.level, m.xp, m.maxHp, Math.max(0, m.hp), m.atk, (m.shiny ? 1 : 0) + (m.evolved ? 2 : 0)];
   const nums = [
-    10, st.skill, st.coins, flags,
+    11, st.skill, st.coins, flags,
     ...ITEM_KEYS.map((k) => st.inv[k] || 0),
     ...RES_KEYS.map((k) => st.resources[k] || 0),
     st.rivalStage, mask(SPECIES_LIST, (sp) => st.seen[sp]), mask(SPECIES_LIST, (sp) => st.caught[sp]),
@@ -1124,12 +1129,15 @@ function encodeFullCode(st) {
     // v8 additions: topic badges, topic progress, feats, medals
     mask(TOPIC_IDS, (t) => st.topicBadges && st.topicBadges[t]),
     ...TOPIC_IDS.map((t) => Math.min(99999, (st.topicProgress && st.topicProgress[t]) || 0)),
-    ...FEAT_KEYS.map((k) => Math.min(9999999, (st.feats && st.feats[k]) || 0)),
+    ...FEAT_KEYS_V8.map((k) => Math.min(9999999, (st.feats && st.feats[k]) || 0)),
     (st.medals || []).length, ...(st.medals || []).map((id) => MEDAL_IDS.indexOf(id)),
     // v9 additions: question mode, general-knowledge progress, player name (as character codes)
     Math.max(0, QMODES.indexOf(st.qmode)), Math.min(9999999, st.gkCorrect || 0),
     ...(() => { const cps = Array.from(cleanName(st.playerName)).map((ch) => ch.codePointAt(0)); return [cps.length, ...cps]; })(),
     st.checkpoint?.region ?? 0, st.checkpoint?.x ?? 10, st.checkpoint?.y ?? 12, SPECIES_LIST.indexOf(st.lineage)+1,
+    // v11 additions
+    ...FEAT_KEYS_V11.map((k) => Math.min(9999999, (st.feats && st.feats[k]) || 0)), st.voyages || 0,
+    PROJECT_IDS.length, ...PROJECT_IDS.flatMap((k) => { const h = (st.harbour || {})[k] || {}; return [h.s || 0, h.a || 0, h.b || 0]; }),
   ];
   const body = nums.join(".");
   return "MQ" + body + "Z" + fnv32(body);
@@ -1171,7 +1179,7 @@ function decodeFullCode(n) {
     const tm = take();
     raw.topicBadges = {}; TOPIC_IDS.forEach((t, k) => { if (tm & Math.pow(2, k)) raw.topicBadges[t] = true; });
     raw.topicProgress = {}; TOPIC_IDS.forEach((t) => { raw.topicProgress[t] = take(); });
-    raw.feats = {}; FEAT_KEYS.forEach((k) => { raw.feats[k] = take(); });
+    raw.feats = {}; FEAT_KEYS_V8.forEach((k) => { raw.feats[k] = take(); });
     const mc = take(); if (mc > MEDALS.length) throw new Error("medals");
     raw.medals = []; for (let k = 0; k < mc; k++) { const id = MEDAL_IDS[take()]; if (!id) throw new Error("medal"); raw.medals.push(id); }
   }
@@ -1182,9 +1190,15 @@ function decodeFullCode(n) {
     let nm = ""; for (let k = 0; k < nl; k++) { const c = take(); if (c > 0x10ffff || (c >= 0xd800 && c <= 0xdfff)) throw new Error("name"); nm += String.fromCodePoint(c); }
     raw.playerName = nm;
   }
-  if(n[0]===10){
+  if (n[0] >= 10) {
     raw.checkpoint={region:take(),x:take(),y:take()};
     raw.lineage=SPECIES_LIST[take()-1] || null;
+  }
+  if (n[0] >= 11) {
+    FEAT_KEYS_V11.forEach((k) => { raw.feats[k] = take(); });
+    raw.voyages = take();
+    const pn = take(); if (pn > 20) throw new Error("harbour");
+    raw.harbour = {}; for (let k = 0; k < pn; k++) { const h = { s: take(), a: take(), b: take() }; if (PROJECT_IDS[k]) raw.harbour[PROJECT_IDS[k]] = h; }
   }
   if (i !== n.length) throw new Error("extra");
   return raw;
@@ -1199,7 +1213,7 @@ function readSaveCode(code) {
     // every number must be a real, sensible whole number (blocks empty or giant values)
     if (!tokens.every((t) => /^\d{1,7}$/.test(t))) return null;
     const n = tokens.map(Number);
-    if (n[0] === 7 || n[0] === 8 || n[0] === 9 || n[0] === 10) {
+    if (n[0] === 7 || n[0] === 8 || n[0] === 9 || n[0] === 10 || n[0] === 11) {
       if (fnv32(m[1]) !== Number(m[2])) return null;
       const state = validateState(decodeFullCode(n));
       return state ? { state, legacy: false } : null;
@@ -1269,16 +1283,17 @@ function wordProblem(L) {
   L9  full tables to ×10; ÷ to ÷10; missing-number (×)
   L10 2-step (× then +); ×/÷ to 12; harder missing-number
 */
+const skillOf = (q) => (q.table ? `${q.table}× table` : q.op);
+/* About one question in three practises a skill that has been shaky lately. If the weakest
+   one can't be asked yet (its Topic Gym isn't won, say) the next one gets its turn. */
 function genQuestion(level, topics = null, progress = {}) {
-  const first = rollQuestion(level, topics, progress);
-  if (first.choices || Math.random() >= 0.5) return first;
-  const target = window.focusSkill();
-  if (!target) return first;
-  for (let i = 0; i < 12; i++) {
-    const candidate = rollQuestion(level);
-    if ((candidate.table ? candidate.table + "× table" : candidate.op) === target) return candidate;
+  if (typeof window !== "undefined" && window.weakSkills && Math.random() < 0.35) {
+    for (const target of window.weakSkills()) {
+      if (TOPIC_GEN[target]) { if (topics && topics.includes(target)) return genTopicQuestion(target, level, progress); continue; }
+      for (let L = level; L >= Math.max(1, level - 5); L--) for (let i = 0; i < 25; i++) { const q = rollQuestion(L); if (skillOf(q) === target) return q; }
+    }
   }
-  return first;
+  return rollQuestion(level, topics, progress);
 }
 function rollQuestion(level, topics = null, progress = {}) {
   // Topics won at a Topic Gym join the mix in wild/trainer battles (about 1 in 4 questions)
@@ -1345,7 +1360,7 @@ const OP_LABELS = {
   add: "Addition", sub: "Subtraction", mul: "Multiplication",
   div: "Division", missing: "Missing number", word: "Word problems",
   money: "Money ($)", time: "Telling time", fraction: "Fractions", place: "Place value & patterns",
-  gk: "General knowledge",
+  gk: "General knowledge", voyage: "Coordinates, direction & scale",
 };
 
 /* ---------------- Topic questions (v4.3) ----------------
@@ -1389,7 +1404,7 @@ function mcq(text, answer, wrongs, extra = {}, filler = null) {
 
 // "2/4" and "1/2" are the same amount: a/b == c/d when a*d == c*b
 const fracParts = (s) => { const m = /^(\d+)\/(\d+)$/.exec(String(s)); return m ? [Number(m[1]), Number(m[2])] : null; };
-const sameFraction = (x, y) => { const a = fracParts(x), b = fracParts(y); return !!(a && b && a[1] && b[1] && a[0] * b[1] === b[0] * a[1]); };
+export const sameFraction = (x, y) => { const a = fracParts(x), b = fracParts(y); return !!(a && b && a[1] && b[1] && a[0] * b[1] === b[0] * a[1]); };
 
 const dollars = (c) => `$${Math.floor(c / 100)}.${String(c % 100).padStart(2, "0")}`;
 const SHOP_ITEMS = ["a Potion", "a Great Ball", "a berry pie", "a Mathimal sticker", "a toy pickaxe", "a snow cone"];
@@ -1588,7 +1603,10 @@ function genTopicQuestion(topic, level, progress = {}) {
 /* ---------------- Medals (v4.3) ----------------
    Each medal pays coins once. `check` and `prog` read a plain context object
    built by the App, so they're easy to test. */
-const FEAT_KEYS = ["correct", "bestStreak", "fast", "wins", "catches", "mined", "crafted"];
+// "fast" is no longer counted (no speed rewards since v5.5); it stays so older save codes still line up
+const FEAT_KEYS_V8 = ["correct", "bestStreak", "fast", "wins", "catches", "mined", "crafted"];
+const FEAT_KEYS_V11 = ["rescues", "strategies"];
+const FEAT_KEYS = [...FEAT_KEYS_V8, ...FEAT_KEYS_V11];
 const MEDALS = [
   // Maths
   { id: "first", emoji: "✏️", name: "First Answer", desc: "Answer a question correctly", coins: 10, need: ["correct", 1] },
@@ -1597,7 +1615,7 @@ const MEDALS = [
   { id: "c1000", emoji: "🌟", name: "Maths Legend", desc: "1,000 correct answers", coins: 300, need: ["correct", 1000] },
   { id: "s10", emoji: "🔥", name: "On Fire", desc: "10 correct in a row", coins: 40, need: ["bestStreak", 10] },
   { id: "s25", emoji: "☄️", name: "Unstoppable", desc: "25 correct in a row", coins: 100, need: ["bestStreak", 25] },
-  { id: "fast", emoji: "⚡", name: "Lightning Brain", desc: "25 correct answers in under 5 seconds", coins: 60, need: ["fast", 25] },
+  { id: "fast", emoji: "💡", name: "Deep Thinker", desc: "Save 10 attacks with Show Me", coins: 60, need: ["rescues", 10] },
   { id: "tbl1", emoji: "⭐", name: "Star Pupil", desc: "Master a times table", coins: 30, need: ["stars", 1] },
   { id: "tbl6", emoji: "🌠", name: "Table Titan", desc: "Master 6 times tables", coins: 100, need: ["stars", 6] },
   { id: "tbl11", emoji: "🏅", name: "Times-Table Champion", desc: "Master all 11 times tables", coins: 250, need: ["stars", 11] },
@@ -1637,6 +1655,11 @@ const MEDALS = [
   { id: "vault5", emoji: "🗝", name: "Vault Masters", desc: "Solve the Twin Vault 5 times", coins: 150, need: ["vaultClears", 5] },
   { id:"island3",emoji:"🐚",name:"Tidepool Explorer",desc:"Catch Skiffin, Coralyn and Voltide",coins:100,need:["islandCount",3] },
   { id:"beacons",emoji:"💎",name:"Keeper of the Reef",desc:"Register Reefwarden in your Dex",coins:150,need:["reef",1] },
+  // v5.5
+  { id: "strat25", emoji: "🧠", name: "Strategist", desc: "Land 25 strategy moves", coins: 80, need: ["strategies", 25] },
+  { id: "harbour6", emoji: "🏗", name: "Harbour Master", desc: "Build all 6 harbour projects", coins: 100, need: ["harbourKinds", 6] },
+  { id: "harbour18", emoji: "🌉", name: "Grand Designer", desc: "Finish every stage of the harbour", coins: 250, need: ["harbourStages", 18] },
+  { id: "voyage5", emoji: "🛶", name: "Star Navigator", desc: "Light all 5 voyage stars", coins: 150, need: ["voyages", 5] },
 ];
 const MEDAL_IDS = MEDALS.map((m) => m.id);
 const medalProgress = (m, ctx) => { const [k, n] = m.need; return [Math.min(n, ctx[k] || 0), n]; };
@@ -1683,7 +1706,7 @@ function play(name) { if (!MUTED && SFX[name]) SFX[name](); }
 
 /* ---------------- Shared UI ---------------- */
 
-const FONT = "'Press Start 2P', 'Courier New', monospace";
+export const FONT = "'Press Start 2P', 'Courier New', monospace";
 
 const GLOBAL_CSS = `
 @import url('https://fonts.googleapis.com/css2?family=Press+Start+2P&display=swap');
@@ -1731,7 +1754,7 @@ function StatCard({ mon }) {
   );
 }
 
-function PixelButton({ children, onClick, color = "#fffbe6", disabled, small, hotkey }) {
+export function PixelButton({ children, onClick, color = "#fffbe6", disabled, small, hotkey }) {
   const keyLabel = hotkey ? (hotkey.split(" ")[0] === "escape" ? "Esc" : hotkey.split(" ")[0].toUpperCase()) : null;
   return (
     <button
@@ -1759,7 +1782,7 @@ function PixelButton({ children, onClick, color = "#fffbe6", disabled, small, ho
 
 /* Analogue clock for time questions. The hour hand moves between numbers
    (at half past 3 it sits halfway between 3 and 4), just like a real clock. */
-function ClockFace({ h, m, size = 120 }) {
+export function ClockFace({ h, m, size = 120 }) {
   const c = 50;
   const hand = (deg, len) => {
     const r = (deg - 90) * Math.PI / 180;
@@ -1786,7 +1809,7 @@ function ClockFace({ h, m, size = 120 }) {
   );
 }
 
-function FractionBar({ parts, shaded }) {
+export function FractionBar({ parts, shaded }) {
   const w = Math.min(36, Math.floor(260 / parts));
   return (
     <div style={{ display: "flex", border: "3px solid #1f2937", borderRadius: 6, overflow: "hidden" }}>
@@ -1815,8 +1838,9 @@ function MonSprite({ mon, size, flip, animStyle }) {
 }
 
 /* ---------------- Battle screen ---------------- */
+const ASKING = ["question", "showme", "stratstep"]; // phases with an answer box
 
-function Battle({ team, setTeam, enemyQueue, kind, trainerName, skill, setSkill, skillFloor = 1, streakRef, inv, setInv, recordStat, isNight, rarity = "common", xpShare = false, lucky = false, use3D = false, region = 0, topics = [], topicGym = null, topicProgress = {}, onTopicProgress, boxFull = false, playerName = DEFAULT_NAME, qmode = "maths", gkCorrect = 0, onGkCorrect, coop = null, coopHp = null, onCoopHit, coopNote = null, partnerName = "", onCatch, onTableProgress, onEnd }) {
+function Battle({ team, setTeam, enemyQueue, kind, trainerName, skill, setSkill, skillFloor = 1, streakRef, inv, setInv, recordStat, isNight, rarity = "common", xpShare = false, lucky = false, use3D = false, region = 0, topics = [], topicGym = null, topicProgress = {}, onTopicProgress, boxFull = false, playerName = DEFAULT_NAME, qmode = "maths", gkCorrect = 0, onGkCorrect, coop = null, coopHp = null, onCoopHit, coopNote = null, partnerName = "", onCatch, onTableProgress, onFeat, onEnd }) {
   const isTrainer = kind !== "wild";
   const isBoss = kind === "gym1" || kind === "gym2";
   const [enemyIdx, setEnemyIdx] = useState(0);
@@ -1827,7 +1851,8 @@ function Battle({ team, setTeam, enemyQueue, kind, trainerName, skill, setSkill,
   const [question, setQuestion] = useState(null);
   const [pendingMove, setPendingMove] = useState(null);
   const [input, setInput] = useState("");
-  const [timeLeft, setTimeLeft] = useState(25);
+  const [rescue, setRescue] = useState(null); // set while Show Me is helping: { wrong }
+  const [strat, setStrat] = useState(null); // strategy move: { q, pick, step, first, note }
   const [enemyHurt, setEnemyHurt] = useState(false);
   const [playerHurt, setPlayerHurt] = useState(false);
   const [ballAnim, setBallAnim] = useState(false);
@@ -1851,7 +1876,6 @@ function Battle({ team, setTeam, enemyQueue, kind, trainerName, skill, setSkill,
   const [combo, setCombo] = useState(0);
   const [turns, setTurns] = useState(0);
   const [paused, setPaused] = useState(false);
-  const pauseStartRef = useRef(0);
   const [fx, setFx] = useState(null); // {to:'enemy'|'player', color, id}
   const [impact, setImpact] = useState(null); // {at:'enemy'|'player', color, id}
   const inputRef = useRef(null);
@@ -1865,9 +1889,6 @@ function Battle({ team, setTeam, enemyQueue, kind, trainerName, skill, setSkill,
       later(() => setImpact((im) => (im && im.id === id ? null : im)), 380);
     }, 440);
   }
-  const timerRef = useRef(null);
-  const startTimeRef = useRef(0);
-
   const active = team[activeIdx];
 
   const enemyRef = useRef(enemy);
@@ -1876,7 +1897,6 @@ function Battle({ team, setTeam, enemyQueue, kind, trainerName, skill, setSkill,
   /* ---- Co-op: the enemy's HP is shared and kept by the host laptop ---- */
   const coopDoneRef = useRef(false);
   const [coopFlash, setCoopFlash] = useState(null); // { text, big, at }
-  const [raidLeft, setRaidLeft] = useState(() => (coop && coop.endsAt ? Math.max(0, Math.round((coop.endsAt - Date.now()) / 1000)) : null));
   useEffect(() => {
     if (!coop || !coopHp || coopHp.id !== coop.id || !coopHp.seq) return;
     enemyRef.current = { ...enemyRef.current, hp: coopHp.hp };
@@ -1895,7 +1915,6 @@ function Battle({ team, setTeam, enemyQueue, kind, trainerName, skill, setSkill,
     if (coopHp.hp <= 0 && !coopDoneRef.current) {
       coopDoneRef.current = true;
       answeredRef.current = true;
-      clearInterval(timerRef.current);
       setPhase("resolve");
       later(() => enemyDefeated(), 1100);
     }
@@ -1905,24 +1924,6 @@ function Battle({ team, setTeam, enemyQueue, kind, trainerName, skill, setSkill,
     const t = setTimeout(() => setCoopFlash(null), coopFlash.big ? 2400 : 1700);
     return () => clearTimeout(t);
   }, [coopFlash]);
-  // Raid clock: shared, so it keeps running even when paused
-  useEffect(() => {
-    if (!coop || !coop.endsAt) return;
-    const id = setInterval(() => {
-      const left = Math.max(0, Math.round((coop.endsAt - Date.now()) / 1000));
-      setRaidLeft(left);
-      if (left <= 0 && !coopDoneRef.current) {
-        coopDoneRef.current = true;
-        answeredRef.current = true;
-        clearInterval(timerRef.current);
-        clearInterval(id);
-        setPhase("resolve");
-        setMsg("⏱ Time's up! The raid boss escaped into the wild...");
-        later(() => onEnd("raidfail"), 2400);
-      }
-    }, 500);
-    return () => clearInterval(id);
-  }, []); // eslint-disable-line
   const teamRef = useRef(team);
   useEffect(() => { teamRef.current = team; }, [team]);
   const activeIdxRef = useRef(activeIdx);
@@ -1939,7 +1940,7 @@ function Battle({ team, setTeam, enemyQueue, kind, trainerName, skill, setSkill,
     const first = enemyQueue[0];
     const t = later(() => {
       setMsg(isTrainer
-        ? `${trainerName} sent out ${displayName(first)}!`
+        ? (kind === "reef" ? "🌊 The sea opens. REEFWARDEN rises!" : `${trainerName} sent out ${displayName(first)}!`)
         : `A wild ${displayName(first)} appeared!${first.shiny ? " It's SHINY!" : rarity === "rare" ? " It's RARE!" : rarity === "uncommon" ? " Uncommon find!" : ""}`);
       if (first.shiny || rarity === "rare") play("sparkle");
       later(() => setPhase("menu"), 1500);
@@ -1948,50 +1949,23 @@ function Battle({ team, setTeam, enemyQueue, kind, trainerName, skill, setSkill,
   }, []); // eslint-disable-line
 
   useEffect(() => {
-    if (phase === "question" && inputRef.current) inputRef.current.focus();
+    if (ASKING.includes(phase) && inputRef.current) inputRef.current.focus();
   }, [phase]);
 
   useEffect(() => { if (typeof window !== "undefined") window.__mqQ = question; }, [question]); // test hook
 
-  // Reset the clock only when a NEW question appears
-  useEffect(() => {
-    if (phase !== "question" || !question) return;
-    const dur = (question.choices || question.text.length > 14) ? 30 : 25;
-    setTimeLeft(dur);
-    startTimeRef.current = Date.now();
-  }, [question]); // eslint-disable-line
-
-  // Countdown — pausable without resetting
-  useEffect(() => {
-    if (phase !== "question" || paused) { clearInterval(timerRef.current); return; }
-    timerRef.current = setInterval(() => {
-      setTimeLeft((t) => {
-        if (t <= 1) { clearInterval(timerRef.current); handleAnswer(null, true); return 0; }
-        return t - 1;
-      });
-    }, 1000);
-    return () => clearInterval(timerRef.current);
-  }, [phase, question, paused]); // eslint-disable-line
-
   function togglePause() {
     pausedRef.current = !paused;
     if (!paused && document.activeElement && document.activeElement.blur) document.activeElement.blur();
-    if (paused) {
-      startTimeRef.current += Date.now() - pauseStartRef.current; // don't penalise the speedy bonus
-      setPaused(false);
-    } else {
-      pauseStartRef.current = Date.now();
-      setPaused(true);
-    }
+    setPaused(!paused);
   }
 
-  // Maths Power moves up only on FLUENT answers: correct AND reasonably quick.
-  // Slow-but-correct answers are neutral (no climb, no penalty); 2 misses in a row ease it down.
-  function recordResult(correct, elapsed = 0, wordy = false) {
+  // Maths Power follows mastery, never speed: 5 right in a row (first try) moves it up,
+  // 2 misses in a row ease it down.
+  function recordResult(correct) {
     const s = streakRef.current;
-    const fluent = correct && elapsed <= (wordy ? 18 : 12);
-    if (correct) { if (fluent) s.right += 1; s.wrong = 0; } else { s.wrong += 1; s.right = 0; }
-    if (s.right >= 4) {
+    if (correct) { s.right += 1; s.wrong = 0; } else { s.wrong += 1; s.right = 0; }
+    if (s.right >= 5) {
       s.right = 0;
       setSkill((k) => {
         const nk = Math.min(10, k + 1);
@@ -2014,8 +1988,42 @@ function Battle({ team, setTeam, enemyQueue, kind, trainerName, skill, setSkill,
       : qmode === "gk" ? genGkQuestion(gkTierFor(gkCorrect) + bossTier)
       : genQuestion(lvl, topics, topicProgress));
     setPendingMove(move);
+    setRescue(null); setStrat(null);
     setInput("");
     setPhase("question");
+  }
+
+  /* Strategy move: choose HOW to crack a sum, do the first step, then finish it. */
+  function startStrategy() {
+    const q = strategyQuestion(skill, (L) => rollQuestion(L));
+    if (!q) return;
+    answeredRef.current = true;
+    setRescue(null);
+    setPendingMove({ name: DEX[active.species].moves[1], power: 1.6, strategy: 1 });
+    setStrat({ q, pick: null, first: true, note: null });
+    setInput(""); setPhase("strat");
+  }
+  function pickStrategy(o) {
+    if (pausedRef.current) return;
+    if (!o.good) {
+      play("wrong");
+      setStrat((x) => ({ ...x, first: false, out: o.label, note: `Good try, but that gives ${o.gives}, not ${x.q.text}. ${o.why}` }));
+      return;
+    }
+    play("select");
+    setStrat((x) => ({ ...x, pick: o, note: null }));
+    setInput(""); setPhase("stratstep");
+  }
+  function finishStep() {
+    if (pausedRef.current || input === "") return;
+    const o = strat.pick, ok = Number(input) === o.step.answer;
+    if (!ok && !strat.stepMiss) { play("wrong"); setStrat({ ...strat, stepMiss: true }); setInput(""); return; } // one more go, with a picture
+    play(ok ? "correct" : "wrong");
+    const { options, ...base } = strat.q;
+    setPendingMove((mv) => ({ ...mv, strategy: strat.first && !strat.stepMiss ? 1.3 : 1.15 }));
+    setQuestion({ ...base, text: o.final.text, answer: o.final.answer, lead: `${base.text}: ${o.step.text} is ${o.step.answer}. Now finish it.`, whole: base.text });
+    answeredRef.current = false;
+    setInput(""); setPhase("question");
   }
 
   function enemyAttack(afterMsgDelay = 1100) {
@@ -2122,28 +2130,35 @@ function Battle({ team, setTeam, enemyQueue, kind, trainerName, skill, setSkill,
     enemyAttack(1300);
   }
 
-  function handleAnswer(val, timedOut = false) {
+  function handleAnswer(val) {
     if (pausedRef.current || answeredRef.current) return; // paused, or this question is already answered
     const me = teamRef.current[activeIdxRef.current];
     if (!pendingMove.isCatch && (!me || me.hp <= 0)) return;
-    answeredRef.current = true;
-    clearInterval(timerRef.current);
-    const elapsed = (Date.now() - startTimeRef.current) / 1000;
     const isMC = !!question.choices;
-    const correct = !timedOut && (isMC
+    const correct = isMC
       ? String(val) === String(question.answer) || sameFraction(val, question.answer)
-      : Number(val) === question.answer);
-    window.noteResult(question, correct);
-    recordStat(question.op, correct, elapsed);
-    setTurns((t) => t + 1);
-    if (correct && question.table && onTableProgress) onTableProgress(question.table);
-    if (correct && TOPIC_GEN[question.op] && onTopicProgress) onTopicProgress(question.op);
-    if (correct && question.op === "gk" && onGkCorrect) onGkCorrect();
-    const newCombo = correct ? combo + 1 : 0;
+      : Number(val) === question.answer;
+    let skillMsg = null, newCombo = combo;
+    if (!rescue) { // only the first try counts towards progress
+      window.noteResult(question, correct);
+      recordStat(question.op, correct);
+      setTurns((t) => t + 1);
+      if (correct && question.table && onTableProgress) onTableProgress(question.table);
+      if (correct && TOPIC_GEN[question.op] && onTopicProgress) onTopicProgress(question.op);
+      if (correct && question.op === "gk" && onGkCorrect) onGkCorrect();
+      skillMsg = question.op === "gk" ? null : recordResult(correct); // Maths Power only tracks maths answers
+      if (!correct && modelFor(question)) { // Show Me: see it, then try the same question again
+        play("select");
+        setRescue({ wrong: val, down: skillMsg === "down" }); setInput(""); setPhase("showme");
+        return;
+      }
+      newCombo = correct ? combo + 1 : 0;
+    } else if (correct) { if (onFeat) onFeat("rescues"); } // a rescue keeps the combo where it was
+    else newCombo = 0;
+    if (rescue && rescue.down) skillMsg = "down";
+    answeredRef.current = true;
     setCombo(newCombo);
     const comboMult = 1 + Math.min(Math.max(0, newCombo - 1), 5) * 0.1; // ×1.1 at 2-streak up to ×1.5
-    // Maths Power only tracks maths answers
-    const skillMsg = question.op === "gk" ? null : recordResult(correct, elapsed, !!question.choices || question.text.length > 14);
     setPhase("resolve");
 
     if (pendingMove.isCatch) {
@@ -2162,7 +2177,7 @@ function Battle({ team, setTeam, enemyQueue, kind, trainerName, skill, setSkill,
         let chance = Math.min(0.98, (1 - enemy.hp / enemy.maxHp) * 0.75 + 0.12 + bonus);
         if (DEX[enemy.species].legendary) chance *= 0.5; // legends resist capture!
         if (ball === "megaball") chance = 1; // the Mega Ball NEVER fails
-        setMsg(`${titleCase(playerName)} threw a ${pendingMove.name}...`);
+        setMsg(`${rescue ? "💡 Saved it! " : ""}${titleCase(playerName)} threw a ${pendingMove.name}...`);
         later(() => {
           if (Math.random() < chance) {
             play("caught");
@@ -2183,7 +2198,7 @@ function Battle({ team, setTeam, enemyQueue, kind, trainerName, skill, setSkill,
         }, 1600);
       } else {
         play("wrong");
-        setMsg(timedOut ? `Time's up! The answer was ${question.answer}.` : `Not quite — it was ${question.answer}. The ball missed!`);
+        setMsg(`Not quite — it was ${question.answer}. The ball missed!`);
         enemyAttack(1700);
       }
       return;
@@ -2191,14 +2206,15 @@ function Battle({ team, setTeam, enemyQueue, kind, trainerName, skill, setSkill,
 
     if (correct) {
       play("correct");
-      const speedy = elapsed < (question.choices ? 12 : 9);
+      const sm = pendingMove.strategy || 1;
+      if (pendingMove.strategy && !rescue && onFeat) onFeat("strategies");
       const mult = typeMult(active.type, enemy.type);
       const dmg = Math.max(3, Math.round(
-        (active.atk + active.level) * pendingMove.power * mult * (speedy ? 1.3 : 1) * comboMult * (0.9 + Math.random() * 0.25) * 0.7
+        (active.atk + active.level) * pendingMove.power * mult * (rescue ? 0.8 : 1.15) * sm * comboMult * (0.9 + Math.random() * 0.25) * 0.7
       ));
       setMsg(
         `${displayName(active)} used ${pendingMove.name}!` +
-        (speedy ? " SPEEDY BONUS!" : "") +
+        (rescue ? " 💡 SAVED IT!" : "") + (sm > 1 && !rescue ? ` 🧠 STRATEGY ×${sm}!` : "") +
         (comboMult > 1 ? ` 🔥COMBO ×${comboMult.toFixed(1)}!` : "") +
         (mult > 1 ? " Super effective!" : mult < 1 ? " Not very effective..." : "") +
         (skillMsg === "up" ? " ⭐ Maths Power went UP!" : "")
@@ -2231,7 +2247,7 @@ function Battle({ team, setTeam, enemyQueue, kind, trainerName, skill, setSkill,
     } else {
       play("wrong");
       setMsg(
-        (timedOut ? `Time's up! The answer was ${question.answer}.` : `Not quite — the answer was ${question.answer}.`) +
+        `Not quite — the answer was ${question.answer}.` +
         ` ${displayName(active)}'s attack missed!` +
         (skillMsg === "down" ? " Maths Power eased down a bit — you've got this!" : "")
       );
@@ -2252,11 +2268,11 @@ function Battle({ team, setTeam, enemyQueue, kind, trainerName, skill, setSkill,
     const k = e.key === "Escape" ? "escape" : e.key === "Enter" ? "enter" : e.key === "Backspace" ? "backspace" : e.key.toLowerCase();
     const inInput = e.target && e.target.tagName === "INPUT";
     if (paused && k !== "p") { e.preventDefault(); return; } // nothing under the pause screen can be pressed
-    if (phase === "question" && !paused && !inInput && inputRef.current) {
+    if (ASKING.includes(phase) && !paused && !inInput && inputRef.current) {
       // typing an answer works even if the box lost focus
       if (/^[0-9]$/.test(k)) { e.preventDefault(); inputRef.current.focus(); setInput((v) => (v + k).slice(0, 6)); return; }
       if (k === "backspace") { e.preventDefault(); inputRef.current.focus(); setInput((v) => v.slice(0, -1)); return; }
-      if (k === "enter") { e.preventDefault(); if (input !== "") handleAnswer(input); return; }
+      if (k === "enter") { e.preventDefault(); if (input !== "") submitInput(); return; }
     }
     if (inInput && k !== "p") return; // digits and Enter belong to the answer box
     const root = rootRef.current;
@@ -2275,7 +2291,8 @@ function Battle({ team, setTeam, enemyQueue, kind, trainerName, skill, setSkill,
 
   const isMCQ = question && !!question.choices;
   const isWordQ = question && !question.choices && question.text.length > 14;
-  const qTime = (isMCQ || isWordQ) ? 30 : 25;
+  const asking = (phase === "question" || phase === "showme") && question;
+  const submitInput = () => (phase === "stratstep" ? finishStep() : handleAnswer(input));
 
   return (
     <div ref={rootRef} style={{
@@ -2301,7 +2318,7 @@ function Battle({ team, setTeam, enemyQueue, kind, trainerName, skill, setSkill,
         </div>
       )}
 
-      {(phase === "menu" || phase === "question" || phase === "moves") && !paused && (
+      {(phase === "menu" || phase === "moves" || phase === "strat" || ASKING.includes(phase)) && !paused && (
         <button data-hotkey="p" onClick={() => { play("select"); togglePause(); }} style={{
           position: "absolute", top: 12, left: "50%", transform: "translateX(-50%)", zIndex: 5,
           fontFamily: FONT, fontSize: 9, padding: "6px 9px", cursor: "pointer",
@@ -2315,7 +2332,7 @@ function Battle({ team, setTeam, enemyQueue, kind, trainerName, skill, setSkill,
           display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 18,
         }}>
           <div style={{ fontFamily: FONT, fontSize: 20, color: "#fde047" }}>⏸ PAUSED</div>
-          <div style={{ fontFamily: FONT, fontSize: 8, color: "#94a3b8" }}>The question timer is stopped — take your time!</div>
+          <div style={{ fontFamily: FONT, fontSize: 8, color: "#94a3b8" }}>Take a break. Everything waits for you.</div>
           <PixelButton color="#fde047" hotkey="p" onClick={togglePause}>▶ RESUME</PixelButton>
         </div>
       )}
@@ -2326,7 +2343,6 @@ function Battle({ team, setTeam, enemyQueue, kind, trainerName, skill, setSkill,
         {isTrainer && (
           <div style={{ fontSize: 7, marginTop: 5, color: isNight || use3D ? "#e2e8f0" : "#374151", textShadow: use3D ? "1px 1px 0 #000" : "none" }}>
             {trainerName}{coop ? "" : ` · ${enemyIdx + 1}/${enemyQueue.length}`}
-            {coop && raidLeft !== null && <span data-testid="raid-clock" style={{ marginLeft: 8, color: raidLeft <= 30 ? "#f87171" : "#fde047" }}>⏱ {Math.floor(raidLeft / 60)}:{String(raidLeft % 60).padStart(2, "0")}</span>}
           </div>
         )}
         {coopFlash && (
@@ -2414,6 +2430,12 @@ function Battle({ team, setTeam, enemyQueue, kind, trainerName, skill, setSkill,
         </div>
       )}
 
+      {(phase === "showme" || (phase === "stratstep" && strat.stepMiss)) && !paused && (
+        <div style={{ position: "absolute", left: "50%", bottom: 176, transform: "translateX(-50%)", zIndex: 6, animation: "popIn 0.25s" }}>
+          <ShowMe q={phase === "showme" ? question : strat.pick.step} />
+        </div>
+      )}
+
       {/* bottom panel */}
       <div style={{
         position: "absolute", left: 0, right: 0, bottom: 0, height: 168,
@@ -2480,8 +2502,40 @@ function Battle({ team, setTeam, enemyQueue, kind, trainerName, skill, setSkill,
                     <div style={{ fontSize: 7, marginTop: 4, color: "#6b7280" }}>{mv.label} · difficulty {mv.stars}</div>
                   </PixelButton>
                 ))}
+                {qmode !== "gk" && !topicGym && (
+                  <PixelButton small hotkey="3" color="#ddd6fe" onClick={startStrategy}>
+                    🧠 STRATEGY
+                    <div style={{ fontSize: 7, marginTop: 4, color: "#6b7280" }}>two steps · biggest hit</div>
+                  </PixelButton>
+                )}
                 <PixelButton small hotkey="escape backspace" color="#e5e7eb" onClick={() => setPhase("menu")}>← BACK</PixelButton>
               </div>
+            </div>
+          )}
+
+          {phase === "strat" && strat && (
+            <div data-testid="strat" style={{ textAlign: "center" }}>
+              <div style={{ fontSize: 13, color: "#1f2937", marginBottom: 6 }}>{strat.q.text} <span style={{ fontSize: 8, color: "#6b7280" }}>How will you crack it?</span></div>
+              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 7 }}>
+                {strat.q.options.map((o, oi) => (
+                  <button key={o.label} data-hotkey={String(oi + 1)} data-good={o.good ? 1 : 0} disabled={paused || strat.out === o.label} onClick={() => pickStrategy(o)} style={{
+                    font: "700 14px/1.25 system-ui, sans-serif", padding: "9px 6px", minHeight: 46, background: strat.out === o.label ? "#e5e7eb" : "#ddd6fe", color: "#1f2937",
+                    border: "3px solid #1f2937", borderRadius: 8, cursor: "pointer",
+                  }}>{oi + 1}. {o.label}</button>
+                ))}
+              </div>
+              <div data-testid="strat-note" style={{ font: "600 13px/1.3 system-ui, sans-serif", color: strat.note ? "#7c3aed" : "#6b7280", marginTop: 6 }}>{strat.note || "Two of these work. One is a trap!"}</div>
+            </div>
+          )}
+
+          {phase === "stratstep" && strat && (
+            <div data-testid="stratstep" style={{ textAlign: "center" }}>
+              <div style={{ font: "600 13px system-ui, sans-serif", color: "#6b7280", marginBottom: 5 }}>{strat.q.text} · {strat.pick.label}. First step:</div>
+              <div style={{ fontSize: 22, color: "#1f2937", marginBottom: 8 }}>{strat.pick.step.text} = ?</div>
+              <input ref={inputRef} value={input} inputMode="numeric" disabled={paused} onChange={(e) => setInput(e.target.value.replace(/[^0-9-]/g, ""))}
+                onKeyDown={(e) => { if (e.key === "Enter") finishStep(); }}
+                style={{ fontFamily: FONT, fontSize: 17, width: 105, textAlign: "center", padding: 7, border: "3px solid #1f2937", borderRadius: 8, outline: "none", background: "#fff" }} />
+              <button onClick={finishStep} style={{ fontFamily: FONT, fontSize: 11, marginLeft: 10, padding: "10px 14px", background: "#c4b5fd", border: "3px solid #1f2937", borderRadius: 8, cursor: "pointer" }}>NEXT</button>
             </div>
           )}
 
@@ -2506,8 +2560,8 @@ function Battle({ team, setTeam, enemyQueue, kind, trainerName, skill, setSkill,
                   🕸 Net ×{inv.netball || 0} <div style={{ fontSize: 6, marginTop: 3, color: "#6b7280" }}>{["water", "ice"].includes(enemy.type) ? "+40% now!" : "water/ice"}</div>
                 </PixelButton>
                 <PixelButton small color="#fed7aa" disabled={(inv.timerball || 0) <= 0}
-                  hotkey="5" onClick={() => startQuestion({ isCatch: true, ball: "timerball", name: "Timer Ball" })}>
-                  ⏱ Timer ×{inv.timerball || 0} <div style={{ fontSize: 6, marginTop: 3, color: "#6b7280" }}>+{Math.min(40, turns * 6)}% now</div>
+                  hotkey="5" onClick={() => startQuestion({ isCatch: true, ball: "timerball", name: "Patience Ball" })}>
+                  🐢 Patience ×{inv.timerball || 0} <div style={{ fontSize: 6, marginTop: 3, color: "#6b7280" }}>+{Math.min(40, turns * 6)}% now</div>
                 </PixelButton>
                 <PixelButton small color="#fbcfe8" disabled={(inv.healball || 0) <= 0}
                   hotkey="6" onClick={() => startQuestion({ isCatch: true, ball: "healball", name: "Heal Ball" })}>
@@ -2537,12 +2591,13 @@ function Battle({ team, setTeam, enemyQueue, kind, trainerName, skill, setSkill,
             </div>
           )}
 
-          {phase === "question" && question && (
-            <div style={{ textAlign: "center" }}>
+          {asking && (
+            <div data-testid="ask" style={{ textAlign: "center" }}>
               <div style={{ fontSize: 8, color: "#6b7280", marginBottom: 6 }}>
                 {question.op === "gk" && GK_CATS[question.cat] ? `${GK_CATS[question.cat].emoji} ${GK_CATS[question.cat].name} · ` : ""}
-                {isMCQ ? "Pick the right answer to power " : "Solve it to power "}
-                {pendingMove.isCatch ? "the ball throw" : pendingMove.name}!
+                {rescue ? <span style={{ color: "#7c3aed" }}>Look at the picture, then try again to save it!</span> : question.lead ? <span style={{ font: "600 13px system-ui, sans-serif" }}>{question.lead}</span> : <>
+                  {isMCQ ? "Pick the right answer to power " : "Solve it to power "}
+                  {pendingMove.isCatch ? "the ball throw" : pendingMove.name}!</>}
               </div>
               <div style={{
                 fontSize: (isMCQ || isWordQ) ? 10 : 22, lineHeight: (isMCQ || isWordQ) ? 1.7 : 1.2,
@@ -2557,8 +2612,8 @@ function Battle({ team, setTeam, enemyQueue, kind, trainerName, skill, setSkill,
                   gridTemplateColumns: question.choices.every((c) => c.length <= 9) ? `repeat(${question.choices.length}, 1fr)` : "1fr 1fr",
                 }}>
                   {question.choices.map((c, ci) => (
-                    <button key={c} data-hotkey={String(ci + 1)} disabled={paused} onClick={() => handleAnswer(c)} style={{
-                      position: "relative",
+                    <button key={c} data-hotkey={String(ci + 1)} disabled={paused || (rescue && rescue.wrong === c && question.choices.length > 2)} onClick={() => handleAnswer(c)} style={{
+                      position: "relative", opacity: rescue && rescue.wrong === c && question.choices.length > 2 ? 0.4 : 1,
                       fontFamily: FONT, fontSize: 9, padding: "9px 8px", lineHeight: 1.4,
                       background: "#fde68a", color: "#1f2937", border: "3px solid #1f2937",
                       borderRadius: 8, cursor: "pointer", boxShadow: "2px 2px 0 rgba(0,0,0,0.3)",
@@ -2592,12 +2647,6 @@ function Battle({ team, setTeam, enemyQueue, kind, trainerName, skill, setSkill,
                 </div>
               )}
 
-              <div style={{ width: "55%", height: 8, background: "#e5e7eb", borderRadius: 4, margin: "10px auto 0", overflow: "hidden" }}>
-                <div style={{
-                  width: `${(timeLeft / qTime) * 100}%`, height: "100%",
-                  background: timeLeft > qTime * 0.4 ? "#4ade80" : "#ef4444", transition: "width 1s linear",
-                }} />
-              </div>
             </div>
           )}
 
@@ -2649,7 +2698,6 @@ function duelMon(raw, slot) {
 }
 const duelTeam = (list, side) => (Array.isArray(list) ? list : []).slice(0, DUEL_SIZE).map((m, i) => duelMon(m, side * 10 + i + 1)).filter(Boolean);
 const duelWire = (mons) => mons.map((m) => ({ species: m.species, evolved: !!m.evolved, shiny: !!m.shiny }));
-const duelQDur = (q) => ((q.choices || q.text.length > 14) ? 30 : 25);
 function addXp(m, amount) {
   const mon = { ...m, xp: m.xp + amount };
   while (mon.level < MAX_LEVEL && mon.xp >= xpToNext(mon)) {
@@ -2662,7 +2710,7 @@ function addXp(m, amount) {
   return mon;
 }
 
-function Duel({ cfg, send, msgRef, connected, partnerName, qmode, skill, gkCorrect, topics, topicProgress, recordStat, onTableProgress, onTopicProgress, onGkCorrect, use3D, region, isNight, onEnd }) {
+function Duel({ cfg, send, msgRef, connected, partnerName, qmode, skill, gkCorrect, topics, topicProgress, recordStat, onTableProgress, onTopicProgress, onGkCorrect, onFeat, use3D, region, isNight, onEnd }) {
   const isHost = cfg.role === "host";
   const [mine, setMine] = useState(cfg.mine);
   const [theirs, setTheirs] = useState(cfg.theirs);
@@ -2674,7 +2722,8 @@ function Duel({ cfg, send, msgRef, connected, partnerName, qmode, skill, gkCorre
   const [question, setQuestion] = useState(null);
   const [move, setMove] = useState(null);
   const [input, setInput] = useState("");
-  const [timeLeft, setTimeLeft] = useState(25);
+  const [rescue, setRescue] = useState(null); // Show Me, as in ordinary battles
+  const quitBack = useRef("moves");
   const [combo, setCombo] = useState(0);
   const [enemyHurt, setEnemyHurt] = useState(false);
   const [playerHurt, setPlayerHurt] = useState(false);
@@ -2683,11 +2732,10 @@ function Duel({ cfg, send, msgRef, connected, partnerName, qmode, skill, gkCorre
   const [result, setResult] = useState(null); // win | loss | draw
   const [rdyRound, setRdyRound] = useState(0); // the round the partner has already answered
   // live values for timers and message handlers (two messages can arrive before React re-renders)
-  const st = useRef({ mine: cfg.mine, theirs: cfg.theirs, me: 0, them: 0, round: 1, combo: 0, answered: true, resolving: false, done: false, ans: { h: null, g: null }, lastRes: null, start: 0 }).current;
+  const st = useRef({ mine: cfg.mine, theirs: cfg.theirs, me: 0, them: 0, round: 1, combo: 0, answered: true, resolving: false, done: false, ans: { h: null, g: null }, lastRes: null }).current;
   const rootRef = useRef(null);
   const inputRef = useRef(null);
   const keyHandlerRef = useRef(null);
-  const answerRef = useRef(null);
   const resendRef = useRef(null);
   const timersRef = useRef(new Set());
   const aliveRef = useRef(true);
@@ -2737,49 +2785,37 @@ function Duel({ cfg, send, msgRef, connected, partnerName, qmode, skill, gkCorre
     if (!connected) finish("draw", "📡 The link dropped — this duel ends in a draw.");
   }, [connected]); // eslint-disable-line
 
-  useEffect(() => { if (phase === "question" && inputRef.current) inputRef.current.focus(); }, [phase, question]);
+  useEffect(() => { if (ASKING.includes(phase) && inputRef.current) inputRef.current.focus(); }, [phase, question]);
   useEffect(() => { if (typeof window !== "undefined") window.__mqQ = question; }, [question]); // test hook
-
-  // Question clock, measured from the wall clock so a slow tab can't stretch it
-  useEffect(() => {
-    if (phase !== "question" || !question) return undefined;
-    const dur = duelQDur(question);
-    st.start = Date.now();
-    setTimeLeft(dur);
-    const id = setInterval(() => {
-      const left = dur - Math.floor((Date.now() - st.start) / 1000);
-      setTimeLeft(Math.max(0, left));
-      if (left <= 0) { clearInterval(id); if (answerRef.current) answerRef.current(null, true); }
-    }, 250);
-    return () => clearInterval(id);
-  }, [phase, question]); // eslint-disable-line
 
   function startQuestion(mv) {
     if (st.done || st.resolving) return;
     const hard = mv.power > 1.2 ? 1 : 0;
     st.answered = false;
     setQuestion(qmode === "gk" ? genGkQuestion(gkTierFor(gkCorrect) + hard) : genQuestion(Math.min(10, skill + hard), topics, topicProgress));
-    setMove(mv); setInput(""); setPhase("question");
+    setMove(mv); setRescue(null); setInput(""); setPhase("question");
   }
 
-  function handleAnswer(val, timedOut = false) {
+  function handleAnswer(val) {
     if (st.answered || st.done || !question) return;
-    st.answered = true;
-    const elapsed = (Date.now() - st.start) / 1000;
     const isMC = !!question.choices;
-    const correct = !timedOut && (isMC
+    const correct = isMC
       ? String(val) === String(question.answer) || sameFraction(val, question.answer)
-      : Number(val) === question.answer);
-    window.noteResult(question, correct);
-    recordStat(question.op, correct, elapsed);
-    if (correct && question.table && onTableProgress) onTableProgress(question.table);
-    if (correct && TOPIC_GEN[question.op] && onTopicProgress) onTopicProgress(question.op);
-    if (correct && question.op === "gk" && onGkCorrect) onGkCorrect();
-    st.combo = correct ? st.combo + 1 : 0;
+      : Number(val) === question.answer;
+    if (!rescue) {
+      window.noteResult(question, correct);
+      recordStat(question.op, correct);
+      if (correct && question.table && onTableProgress) onTableProgress(question.table);
+      if (correct && TOPIC_GEN[question.op] && onTopicProgress) onTopicProgress(question.op);
+      if (correct && question.op === "gk" && onGkCorrect) onGkCorrect();
+      if (!correct && modelFor(question)) { play("select"); setRescue({ wrong: val }); setInput(""); setPhase("showme"); return; }
+    } else if (correct && onFeat) onFeat("rescues");
+    st.answered = true;
+    st.combo = correct ? st.combo + (rescue ? 0 : 1) : 0;
     setCombo(st.combo);
-    const ans = { ok: correct, pw: move && move.power > 1.2 ? 2 : 1, sp: correct && elapsed < (isMC ? 12 : 9), cb: st.combo, fr: Math.max(0, Math.min(1, elapsed / duelQDur(question))) };
+    const ans = { ok: correct, pw: move && move.power > 1.2 ? 2 : 1, rs: correct && !!rescue, cb: st.combo };
     play(correct ? "correct" : "wrong");
-    setMsg(correct ? "✔ Correct! Your attack is ready…" : timedOut ? `⏱ Time's up! The answer was ${question.answer}.` : `✖ Not quite — the answer was ${question.answer}.`);
+    setMsg(correct ? (rescue ? "💡 Saved it! Your attack is ready…" : "✔ Correct! Your attack is ready…") : `✖ Not quite — the answer was ${question.answer}.`);
     setPhase("waiting");
     send({ t: "duelRdy", id: cfg.id, r: st.round });
     if (isHost) { st.ans.h = ans; hostResolve(); }
@@ -2790,14 +2826,14 @@ function Duel({ cfg, send, msgRef, connected, partnerName, qmode, skill, gkCorre
       resendRef.current = setInterval(() => send(m), 3000); // until the referee's result arrives
     }
   }
-  answerRef.current = handleAnswer;
 
   // Referee (host only): both answers are in, so work out the round
   function hostResolve() {
     const a = st.ans;
     if (!isHost || !a.h || !a.g || st.done) return;
     const H = { ...st.mine[st.me] }, G = { ...st.theirs[st.them] };
-    const order = a.h.fr === a.g.fr ? (Math.random() < 0.5 ? ["h", "g"] : ["g", "h"]) : a.h.fr < a.g.fr ? ["h", "g"] : ["g", "h"];
+    // Who strikes first is a choice, not a race: a Quick move goes before a Power move. If they match, you take turns.
+    const order = a.h.pw !== a.g.pw ? (a.h.pw < a.g.pw ? ["h", "g"] : ["g", "h"]) : st.round % 2 ? ["g", "h"] : ["h", "g"];
     const ev = [];
     order.forEach((by) => {
       const att = by === "h" ? H : G, def = by === "h" ? G : H, an = a[by];
@@ -2806,9 +2842,9 @@ function Duel({ cfg, send, msgRef, connected, partnerName, qmode, skill, gkCorre
       const mult = typeMult(att.type, def.type);
       const comboMult = 1 + Math.min(Math.max(0, an.cb - 1), 5) * 0.1;
       const boost = by === "g" ? (cfg.hc > 0 ? 1 + cfg.hc / 100 : 1) : (cfg.hc < 0 ? 1 - cfg.hc / 100 : 1);
-      const dmg = Math.max(3, Math.round((att.atk + att.level) * (an.pw === 2 ? 1.6 : 1) * mult * (an.sp ? 1.3 : 1) * comboMult * (0.9 + Math.random() * 0.25) * 0.4 * boost));
+      const dmg = Math.max(3, Math.round((att.atk + att.level) * (an.pw === 2 ? 1.6 : 1) * mult * (an.rs ? 0.8 : 1.15) * comboMult * (0.9 + Math.random() * 0.25) * 0.4 * boost));
       def.hp = Math.max(0, def.hp - dmg);
-      ev.push({ by, ok: 1, dmg, pw: an.pw, sp: an.sp ? 1 : 0, cb: an.cb, ef: mult > 1 ? 1 : mult < 1 ? -1 : 0 });
+      ev.push({ by, ok: 1, dmg, pw: an.pw, rs: an.rs ? 1 : 0, cb: an.cb, ef: mult > 1 ? 1 : mult < 1 ? -1 : 0 });
     });
     const res = { t: "duelRes", id: cfg.id, r: st.round, ev, hp: { h: H.hp, g: G.hp } };
     st.lastRes = res;
@@ -2841,7 +2877,7 @@ function Duel({ cfg, send, msgRef, connected, partnerName, qmode, skill, gkCorre
     const cm = 1 + Math.min(Math.max(0, e.cb - 1), 5) * 0.1;
     setMsg(
       (first ? "⚡ FIRST STRIKE! " : "") + `${label} used ${DEX[att.species].moves[e.pw === 2 ? 1 : 0]}!` +
-      (e.sp ? " SPEEDY BONUS!" : "") + (cm > 1 ? ` 🔥COMBO ×${cm.toFixed(1)}!` : "") +
+      (e.rs ? " 💡 SAVED IT!" : "") + (cm > 1 ? ` 🔥COMBO ×${cm.toFixed(1)}!` : "") +
       (e.ef > 0 ? " Super effective!" : e.ef < 0 ? " Not very effective..." : "") + ` −${e.dmg} HP`
     );
     launchFx(mineEv ? "enemy" : "player", TYPE_COLORS[att.type]);
@@ -2882,7 +2918,7 @@ function Duel({ cfg, send, msgRef, connected, partnerName, qmode, skill, gkCorre
         const done = st.lastRes ? st.lastRes.r : 0;
         if (m.r <= done) { if (m.r === done) send(st.lastRes); break; } // our result got lost: send it again
         if (m.r !== done + 1 || st.ans.g) break;
-        st.ans.g = { ok: m.ok === true, pw: m.pw === 2 ? 2 : 1, sp: m.sp === true && m.ok === true, cb: clampInt(m.cb, 0, 99, 0), fr: Number.isFinite(m.fr) ? Math.max(0, Math.min(1, m.fr)) : 1 };
+        st.ans.g = { ok: m.ok === true, pw: m.pw === 2 ? 2 : 1, rs: m.rs === true && m.ok === true, cb: clampInt(m.cb, 0, 99, 0) };
         hostResolve();
         break;
       }
@@ -2892,7 +2928,7 @@ function Duel({ cfg, send, msgRef, connected, partnerName, qmode, skill, gkCorre
           r: m.r,
           ev: m.ev.slice(0, 2).map((e) => ({
             by: e && e.by === "h" ? "h" : "g", ok: !!(e && e.ok), ko: !!(e && e.ko), dmg: clampInt(e && e.dmg, 0, 9999, 0),
-            pw: e && e.pw === 2 ? 2 : 1, sp: !!(e && e.sp), cb: clampInt(e && e.cb, 0, 99, 0), ef: clampInt(e && e.ef, -1, 1, 0),
+            pw: e && e.pw === 2 ? 2 : 1, rs: !!(e && e.rs), cb: clampInt(e && e.cb, 0, 99, 0), ef: clampInt(e && e.ef, -1, 1, 0),
           })),
           hp: { h: clampInt(m.hp.h, 0, 9999, 0), g: clampInt(m.hp.g, 0, 9999, 0) },
         });
@@ -2918,7 +2954,7 @@ function Duel({ cfg, send, msgRef, connected, partnerName, qmode, skill, gkCorre
     if (e.repeat || e.metaKey || e.ctrlKey || e.altKey) return;
     const k = e.key === "Escape" ? "escape" : e.key === "Enter" ? "enter" : e.key === "Backspace" ? "backspace" : e.key.toLowerCase();
     const inInput = e.target && e.target.tagName === "INPUT";
-    if (phase === "question" && !inInput && inputRef.current) {
+    if (ASKING.includes(phase) && !inInput && inputRef.current) {
       if (/^[0-9]$/.test(k)) { e.preventDefault(); inputRef.current.focus(); setInput((v) => (v + k).slice(0, 6)); return; }
       if (k === "backspace") { e.preventDefault(); inputRef.current.focus(); setInput((v) => v.slice(0, -1)); return; }
       if (k === "enter") { e.preventDefault(); if (input !== "") handleAnswer(input); return; }
@@ -2940,10 +2976,10 @@ function Duel({ cfg, send, msgRef, connected, partnerName, qmode, skill, gkCorre
 
   const isMCQ = question && !!question.choices;
   const isWordQ = question && !question.choices && question.text.length > 14;
-  const qTime = question ? duelQDur(question) : 25;
+  const asking = (phase === "question" || phase === "showme") && question;
   const pips = (t) => t.map((m) => (m.hp > 0 ? "●" : "○")).join("");
   const light = isNight || use3D;
-  const partnerAnswered = rdyRound >= round && (phase === "moves" || phase === "question" || phase === "quit");
+  const partnerAnswered = rdyRound >= round && (phase === "moves" || ASKING.includes(phase) || phase === "quit");
   const boostMine = (cfg.hc > 0) !== isHost; // who the handicap helps
   const comboMult = 1 + Math.min(Math.max(0, combo - 1), 5) * 0.1;
 
@@ -2971,7 +3007,7 @@ function Duel({ cfg, send, msgRef, connected, partnerName, qmode, skill, gkCorre
         <div data-testid="duel-rdy" style={{
           position: "absolute", top: 44, left: "50%", transform: "translateX(-50%)", zIndex: 5, fontSize: 8, whiteSpace: "nowrap",
           background: "#f59e0b", color: "#1f2937", border: "3px solid #92400e", borderRadius: 8, padding: "6px 10px", animation: "popIn 0.3s",
-        }}>⚡ {partnerName.toUpperCase()} HAS ANSWERED!</div>
+        }}>✓ {partnerName.toUpperCase()} IS READY · NO RUSH</div>
       )}
       {combo >= 2 && (
         <div style={{
@@ -3050,6 +3086,10 @@ function Duel({ cfg, send, msgRef, connected, partnerName, qmode, skill, gkCorre
         </div>
       )}
 
+      {phase === "showme" && (
+        <div style={{ position: "absolute", left: "50%", bottom: 176, transform: "translateX(-50%)", zIndex: 6, animation: "popIn 0.25s" }}><ShowMe q={question} /></div>
+      )}
+
       {/* bottom panel */}
       <div style={{
         position: "absolute", left: 0, right: 0, bottom: 0, height: 168,
@@ -3066,7 +3106,8 @@ function Duel({ cfg, send, msgRef, connected, partnerName, qmode, skill, gkCorre
           {phase === "waiting" && (
             <div>
               <div data-testid="duel-msg" style={{ fontSize: 10.5, lineHeight: 1.9, color: "#1f2937" }}>{msg}</div>
-              <div style={{ fontSize: 8, marginTop: 10, color: "#6b7280", animation: "bounce 1.6s infinite" }}>⏳ Waiting for {partnerName} to answer…</div>
+              <div style={{ fontSize: 8, marginTop: 10, color: "#6b7280", animation: "bounce 1.6s infinite" }}>⏳ {partnerName} is still thinking…</div>
+              <div style={{ marginTop: 10 }}><PixelButton small color="#e5e7eb" onClick={() => { quitBack.current = "waiting"; setPhase("quit"); }}>🏳 FORFEIT</PixelButton></div>
             </div>
           )}
 
@@ -3078,13 +3119,13 @@ function Duel({ cfg, send, msgRef, connected, partnerName, qmode, skill, gkCorre
               <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 0.7fr", gap: 8 }}>
                 {moves.map((mv, i) => (
                   <PixelButton key={mv.label} small hotkey={String(i + 1)} color={i ? "#fecaca" : "#bbf7d0"} onClick={() => startQuestion(mv)}>
-                    {mv.name} <div style={{ fontSize: 7, marginTop: 4, color: "#6b7280" }}>{mv.stars} {mv.label}{i ? " · harder question, bigger hit" : ""}</div>
+                    {mv.name} <div style={{ fontSize: 7, marginTop: 4, color: "#6b7280" }}>{mv.stars} {mv.label}{i ? " · harder question, bigger hit" : " · strikes first"}</div>
                   </PixelButton>
                 ))}
-                <PixelButton small hotkey="r" color="#e5e7eb" onClick={() => setPhase("quit")}>🏳 FORFEIT</PixelButton>
+                <PixelButton small hotkey="r" color="#e5e7eb" onClick={() => { quitBack.current = "moves"; setPhase("quit"); }}>🏳 FORFEIT</PixelButton>
               </div>
               <div style={{ fontSize: 7, marginTop: 8, color: "#9ca3af" }}>
-                You both answer at the same time. The faster correct answer strikes first!
+                Quick moves strike before Power moves. If you both pick the same, you take turns. Think as long as you like!
               </div>
             </div>
           )}
@@ -3094,16 +3135,16 @@ function Duel({ cfg, send, msgRef, connected, partnerName, qmode, skill, gkCorre
               <div style={{ fontSize: 10, marginBottom: 12, color: "#1f2937" }}>Really give up this duel? {partnerName} will win.</div>
               <div style={{ display: "flex", gap: 12, justifyContent: "center" }}>
                 <PixelButton small hotkey="y" color="#fecaca" onClick={() => { send({ t: "duelQuit", id: cfg.id }); finish("loss", "You forfeited the duel."); }}>YES, FORFEIT</PixelButton>
-                <PixelButton small hotkey="n escape" color="#bbf7d0" onClick={() => setPhase("moves")}>NO, KEEP DUELLING</PixelButton>
+                <PixelButton small hotkey="n escape" color="#bbf7d0" onClick={() => setPhase(quitBack.current)}>NO, KEEP DUELLING</PixelButton>
               </div>
             </div>
           )}
 
-          {phase === "question" && question && (
+          {asking && (
             <div style={{ textAlign: "center" }}>
               <div style={{ fontSize: 8, color: "#6b7280", marginBottom: 6 }}>
                 {question.op === "gk" && GK_CATS[question.cat] ? `${GK_CATS[question.cat].emoji} ${GK_CATS[question.cat].name} · ` : ""}
-                {isMCQ ? "Pick the right answer to power " : "Solve it to power "}{move ? move.name : "your attack"}!
+                {rescue ? "Look at the picture, then try again to save it!" : <>{isMCQ ? "Pick the right answer to power " : "Solve it to power "}{move ? move.name : "your attack"}!</>}
               </div>
               <div style={{
                 fontSize: (isMCQ || isWordQ) ? 10 : 22, lineHeight: (isMCQ || isWordQ) ? 1.7 : 1.2,
@@ -3117,7 +3158,7 @@ function Duel({ cfg, send, msgRef, connected, partnerName, qmode, skill, gkCorre
                   gridTemplateColumns: question.choices.every((c) => c.length <= 9) ? `repeat(${question.choices.length}, 1fr)` : "1fr 1fr",
                 }}>
                   {question.choices.map((c, ci) => (
-                    <button key={c} data-hotkey={String(ci + 1)} onClick={() => handleAnswer(c)} style={{
+                    <button key={c} data-hotkey={String(ci + 1)} disabled={!!rescue && rescue.wrong === c && question.choices.length > 2} onClick={() => handleAnswer(c)} style={{
                       position: "relative",
                       fontFamily: FONT, fontSize: 9, padding: "9px 8px", lineHeight: 1.4,
                       background: "#fde68a", color: "#1f2937", border: "3px solid #1f2937",
@@ -3150,12 +3191,6 @@ function Duel({ cfg, send, msgRef, connected, partnerName, qmode, skill, gkCorre
                   }}>GO!</button>
                 </div>
               )}
-              <div style={{ width: "55%", height: 8, background: "#e5e7eb", borderRadius: 4, margin: "10px auto 0", overflow: "hidden" }}>
-                <div style={{
-                  width: `${(timeLeft / qTime) * 100}%`, height: "100%",
-                  background: timeLeft > qTime * 0.4 ? "#4ade80" : "#ef4444", transition: "width 0.25s linear",
-                }} />
-              </div>
             </div>
           )}
 
@@ -3179,6 +3214,7 @@ function TileView({ ch, x, y }) {
   const base = { position: "absolute", left: x * TILE, top: y * TILE, width: TILE, height: TILE };
   const checker = (x + y) % 2 === 0;
   switch (ch) {
+    case "&": case "*": return <div style={{...base,background:ch==="&"?"#0f766e":"#1d4ed8",fontSize:26,textAlign:"center",lineHeight:"36px"}}>{ch==="&"?"🏗":"🛶"}</div>;
     case "~": case "^": return <div style={{...base,background:"#143451",color:ch==="~"?"#4bfcff":"#ffac32",fontSize:28,textAlign:"center"}}>◆</div>;
     case "G":
       return <div style={{ ...base, background: checker ? "#7bc96f" : "#74c069" }} />;
@@ -3399,6 +3435,7 @@ function TileView({ ch, x, y }) {
   }
 }
 
+const HARBOUR_2D = { jetty: [6.5, 10], market: [4, 7.8], light: [17, 11.6], shed: [5, 12], garden: [14, 5.2], square: [14.5, 7.8] };
 const WorldGrid = React.memo(function WorldGrid({ region }) {
   const map = MAPS[region];
   const tiles = [];
@@ -3451,6 +3488,10 @@ export default function App() {
   useEffect(() => { invRef.current = inv; }, [inv]);
   const [rivalStage, setRivalStage] = useState(0);
   const [lineage, setLineage] = useState(null);
+  const [harbour, setHarbour] = useState(emptyHarbour);
+  const [voyages, setVoyages] = useState(0); // stars lit, 0-5
+  const [harbourOpen, setHarbourOpen] = useState(false);
+  const [voyageOpen, setVoyageOpen] = useState(false);
   const [steps, setSteps] = useState(0);
   const [seen, setSeen] = useState({});
   const [caught, setCaught] = useState({});
@@ -3587,17 +3628,15 @@ export default function App() {
   const night = Math.floor(steps / 80) % 2 === 1;
 
   const runRef = useRef(0); // correct answers in a row, across battles
-  const recordStat = useCallback((op, correct, sec) => {
+  const recordStat = useCallback((op, correct) => {
     const o = statsRef.current.ops;
-    if (!o[op]) o[op] = { n: 0, c: 0, t: 0 };
+    if (!o[op]) o[op] = { n: 0, c: 0 };
     o[op].n += 1;
     if (correct) o[op].c += 1;
-    o[op].t += Math.min(sec, 25);
     runRef.current = correct ? runRef.current + 1 : 0;
     const run = runRef.current;
     if (correct) setFeats((f) => ({
       ...f, correct: (f.correct || 0) + 1,
-      fast: (f.fast || 0) + (sec < 5 ? 1 : 0),
       bestStreak: Math.max(f.bestStreak || 0, run),
     }));
   }, []);
@@ -3665,7 +3704,8 @@ export default function App() {
     const all = [...team, ...box];
     const ctx = {
       ...feats,
-      duelWins: duelRec.w,
+      duelWins: duelRec.w, voyages,
+      harbourKinds: PROJECT_IDS.filter((k) => harbour[k].s).length, harbourStages: PROJECT_IDS.reduce((n, k) => n + harbour[k].s, 0),
       vaultClears: vaultRec.n,
       stars: TABLE_NUMS.filter((t) => (tables[t] || 0) >= 10).length,
       skill: power, towerBest, rivalStage,
@@ -3784,11 +3824,11 @@ export default function App() {
       sendQueuedAcks(); // confirmations go out only after the change is stored
     }, delay);
     return () => clearTimeout(id);
-  }, [screen, team, box, coins, inv, badge1, badge2, champion, rivalStage, seen, caught, towerBest, tables, skill, redeemed, resources, eggs, luckyWins, xpShare, ownedOutfits, outfit, topicBadges, topicProgress, feats, medals, playerName, qmode, gkCorrect, txLog, pendingTx, duelRec, vaultRec, pos, region, lineage]);
+  }, [screen, team, box, coins, inv, badge1, badge2, champion, rivalStage, seen, caught, towerBest, tables, skill, redeemed, resources, eggs, luckyWins, xpShare, ownedOutfits, outfit, topicBadges, topicProgress, feats, medals, playerName, qmode, gkCorrect, txLog, pendingTx, duelRec, vaultRec, pos, region, lineage, harbour, voyages]);
 
   // Everything that makes up an adventure — used for auto-save AND save codes.
   function durableState() {
-    return { lineage, checkpoint: region === VAULT ? null : { region, ...pos }, team, box, coins, inv, badge1, badge2, champion, rivalStage, seen, caught, towerBest, tables, skill, redeemed, resources, eggs, luckyWins, xpShare, ownedOutfits, outfit, topicBadges, topicProgress, feats, medals, playerName, qmode, gkCorrect, txLog, pendingTx, duelRec, vaultRec };
+    return { harbour, voyages, lineage, checkpoint: region === VAULT ? null : { region, ...pos }, team, box, coins, inv, badge1, badge2, champion, rivalStage, seen, caught, towerBest, tables, skill, redeemed, resources, eggs, luckyWins, xpShare, ownedOutfits, outfit, topicBadges, topicProgress, feats, medals, playerName, qmode, gkCorrect, txLog, pendingTx, duelRec, vaultRec };
   }
 
   // Apply a state that has ALREADY passed validateState().
@@ -3813,7 +3853,7 @@ export default function App() {
       && (cp.region !== 2 || (st.badge2 && Object.keys(st.caught).length >= SPECIES_TO_CATCH))
       && Number.isInteger(cp.x) && Number.isInteger(cp.y) && cp.x >= 0 && cp.x < COLS && cp.y >= 0 && cp.y < ROWS
       && !SOLID.has(MAPS[cp.region][cp.y][cp.x]) && !"<>{}".includes(MAPS[cp.region][cp.y][cp.x]);
-    setLineage(st.lineage || null);
+    setLineage(st.lineage || null); setHarbour(st.harbour || emptyHarbour()); setVoyages(st.voyages || 0); setHarbourOpen(false); setVoyageOpen(false);
     setRegion(safe ? cp.region : 0); setPos(safe ? { x: cp.x, y: cp.y } : { x: 10, y: 12 }); setSteps(0);
     play("caught");
     setScreen("world");
@@ -3872,8 +3912,10 @@ export default function App() {
     const mp = minePrompt;
     if (!mp || mp.input === "") return;
     const correct = Number(mp.input) === mp.q.answer;
-    recordStat(mp.q.op, correct, 10);
-    if (correct && mp.q.table) handleTableProgress(mp.q.table);
+    if (!mp.show) { recordStat(mp.q.op, correct); window.noteResult(mp.q, correct); }
+    if (!correct && !mp.show && modelFor(mp.q)) { play("select"); setMinePrompt({ ...mp, show: true, input: "", msg: "Have a look, then swing again!" }); return; }
+    if (correct && mp.show) bumpFeat("rescues");
+    if (correct && !mp.show && mp.q.table) handleTableProgress(mp.q.table);
     if (correct) {
       const amount = ri(1, 2);
       play("coin");
@@ -3884,7 +3926,7 @@ export default function App() {
       showToast(`⛏ Mined ${amount}× ${RES_META[mp.kind].emoji} ${RES_META[mp.kind].name}!`);
     } else {
       play("wrong");
-      setMinePrompt({ ...mp, q: genQuestion(skill), input: "", msg: `Not quite — it was ${mp.q.answer}. The ${RES_META[mp.kind].name.toLowerCase()} resisted! Try again:` });
+      setMinePrompt({ ...mp, show: false, q: genQuestion(skill), input: "", msg: `Not quite — it was ${mp.q.answer}. The ${RES_META[mp.kind].name.toLowerCase()} resisted! Try again:` });
     }
   }
 
@@ -3894,7 +3936,7 @@ export default function App() {
     { id: "greatball", name: "◍ Great Ball", cost: { wood: 2, ore: 2 }, give: { greatball: 1 }, note: "+25% catch" },
     { id: "duskball", name: "🌙 Dusk Ball", cost: { wood: 2, ore: 1 }, give: { duskball: 1 }, note: "amazing at NIGHT" },
     { id: "netball", name: "🕸 Net Ball", cost: { wood: 3, ore: 1 }, give: { netball: 1 }, note: "great vs water & ice" },
-    { id: "timerball", name: "⏱ Timer Ball", cost: { wood: 1, ore: 3 }, give: { timerball: 1 }, note: "stronger each turn" },
+    { id: "timerball", name: "🐢 Patience Ball", cost: { wood: 1, ore: 3 }, give: { timerball: 1 }, note: "stronger each turn" },
     { id: "healball", name: "💗 Heal Ball", cost: { wood: 2, crystal: 2 }, give: { healball: 1 }, note: "catch + full heal" },
     { id: "superpotion", name: "⚗ Super Potion", cost: { ore: 2, crystal: 2 }, give: { superpotion: 1 }, note: "full HP" },
     { id: "megaball", name: "◎ MEGA BALL", cost: { wood: 2, ore: 4, crystal: 4 }, give: { megaball: 1 }, note: "NEVER fails!" },
@@ -4097,7 +4139,6 @@ export default function App() {
   const [dgLock, setDgLock] = useState(null); // Twin Lock question window: { q, input, msg, at }
   const [dgSeqAt, setDgSeqAt] = useState(0); // how far I am through the colour pattern
   const [dgPeerSeq, setDgPeerSeq] = useState(0); // how far the partner is
-  const [dgNow, setDgNow] = useState(0);
   const dgLive = useRef({ run: null, pT: null });
   const dgSeqRef = useRef(0);
   const dgAcceptRef = useRef(null);
@@ -4456,15 +4497,13 @@ export default function App() {
   /* ---- Co-op battles & raids ----
      The player who sends the invite is the battle's "keeper": their laptop holds
      the shared enemy HP, applies both players' hits, and spots TEAM-UPs
-     (both players landing a correct answer within 3 seconds of each other). */
+     (every time both players have landed a hit, whoever was first). */
   const coopAuthRef = useRef(null); // { id, hp, maxHp, last, seq, done, owner }
   const coopTeamupsRef = useRef(0);
   const coopAidRef = useRef(0); // numbers each of our attacks in a shared battle, so a repeat is never counted twice
   const [coopHp, setCoopHp] = useState(null);
   const [coopWait, setCoopWait] = useState(null); // the invite I sent: { id, kind }
   const [coopNote, setCoopNote] = useState(null);
-  const COOP_LINK_MS = 3000;
-  const RAID_MS = 180000;
   const beacon = p => p && MAPS[ISLES][p.y]?.[p.x];
   const linked = partnerOk && region===ISLES && partner.region===ISLES && partner.scr==="world"
     && ["~^","^~"].includes(beacon(pos)+beacon(partner));
@@ -4473,7 +4512,32 @@ export default function App() {
     if(coopWait || coopInvite || trade || dgRun || duelWait || dgWait) return;
     const embark=region!==ISLES;
     setRiding(null);setRegion(embark?ISLES:0);setPos({x:10,y:12});play("step");
-    showToast(embark?"Tideglass Isles · Walk through reeds to meet three coastal species.":"Back in the Meadow",3600);
+    showToast(embark?"Tideglass Isles · Rebuild the harbour, sail by the stars, and search the reeds for three new species.":"Back in the Meadow",3600);
+  }
+
+  const canSummon = voyages >= VOYAGES.length && harbour.light.s >= 1;
+  function onBuilt(id, stage, x, firstGo) {
+    const fresh = harbour[id].s < stage, coin = (fresh ? 30 : 10) + (firstGo ? 10 : 0);
+    setHarbour((h) => ({ ...h, [id]: { s: Math.max(h[id].s, stage), a: clampInt(x.a, 0, 40, 0), b: clampInt(x.b, 0, 40, 0) } }));
+    setCoins((c) => addCap(c, coin, COIN_MAX));
+    play(fresh ? "levelup" : "correct");
+    showToast(`🏗 ${PROJECTS.find((p) => p.id === id).name} ${fresh ? (stage === 1 ? "built" : "upgraded") : "redesigned"}! +${coin} coins`, 2600);
+  }
+  function onVoyage(i) {
+    const fresh = i >= voyages;
+    if (fresh) setVoyages(i + 1);
+    setCoins((c) => addCap(c, fresh ? 60 : 25, COIN_MAX));
+    play("victory");
+    showToast(`⭐ +${fresh ? 60 : 25} coins`, 2200);
+  }
+  function summonReef() {
+    setVoyageOpen(false);
+    const e = makeMon("reefwarden", Math.max(5, Math.min(MAX_LEVEL, avgLevel + 2)));
+    if (!e.evolved) applyEvolution(e);
+    e.maxHp = Math.min(9999, Math.round(e.maxHp * 4)); e.hp = e.maxHp;
+    markSeen("reefwarden");
+    setBattleConfig({ enemies: [e], kind: "reef", trainerName: "🌊 REEFWARDEN", battleId: nextBattleId() });
+    setScreen("battle");
   }
 
   function inviteCoop(kind, expedition=false) {
@@ -4509,7 +4573,7 @@ export default function App() {
     e.hp = e.maxHp;
     return e;
   }
-  function startCoopBattle({ id, kind, enemy, endsAt, owner }) {
+  function startCoopBattle({ id, kind, enemy, owner }) {
     coopAuthRef.current = { id, hp: enemy.hp, maxHp: enemy.maxHp, last: {}, seq: 0, done: false, owner, lastAid: 0 };
     coopAidRef.current = 0;
     coopTeamupsRef.current = 0;
@@ -4520,18 +4584,17 @@ export default function App() {
     setBattleConfig({
       enemies: [enemy], kind: kind === "raid" ? "raid" : "coop",
       trainerName: enemy.species==="reefwarden"?"🌊 REEFWARDEN":kind === "raid" ? "👹 RAID BOSS" : `⚔ TEAM BATTLE with ${partnerTag}`,
-      coop: { id, kind, owner, endsAt: endsAt || null }, battleId: nextBattleId(),
+      coop: { id, kind, owner }, battleId: nextBattleId(),
     });
     setScreen("battle");
   }
   function applyCoopHit(who, dmg) {
     const a = coopAuthRef.current;
     if (!a || a.done) return;
-    const now = Date.now();
     const other = a.last[who === "me" ? "partner" : "me"];
     let bonus = 0;
-    if (other && !other.used && now - other.at <= COOP_LINK_MS) { bonus = Math.round((dmg + other.dmg) * 0.5); other.used = true; }
-    a.last[who] = { at: now, dmg, used: bonus > 0 };
+    if (other && !other.used) { bonus = Math.round((dmg + other.dmg) * 0.3); other.used = true; }
+    a.last[who] = { dmg, used: bonus > 0 };
     a.hp = Math.max(0, a.hp - dmg - bonus);
     a.seq += 1;
     if (a.hp <= 0) a.done = true;
@@ -4553,7 +4616,7 @@ export default function App() {
   coopHandlerRef.current = (m) => {
     switch (m.t) {
       case "coopInvite":
-        if (!partnerOkNow() || screen !== "world" || trade || coopWait || duelSetup || duelWait || dgInvite || dgWait || dgPad || dgLock) { netSend({ t: "coopNo", id: m.id, busy: true }); break; }
+        if (!partnerOkNow() || screen !== "world" || harbourOpen || voyageOpen || trade || coopWait || duelSetup || duelWait || dgInvite || dgWait || dgPad || dgLock) { netSend({ t: "coopNo", id: m.id, busy: true }); break; }
         setCoopInvite({ id: m.id, expedition:!!m.expedition, kind: m.kind === "raid" ? "raid" : "team" });
         play("encounter");
         break;
@@ -4568,9 +4631,8 @@ export default function App() {
         if (!coopWait || coopWait.id !== m.id || screen !== "world") { netSend({ t: "coopCancel", id: m.id }); break; }
         if(coopWait.expedition&&!linked){setCoopWait(null);netSend({t:"coopCancel",id:m.id});showToast("Both beacons must stay lit.");break}
         const enemy = buildCoopEnemy(coopWait.kind, m.avg, coopWait.expedition);
-        const endsIn = coopWait.kind === "raid" ? RAID_MS : 0;
-        netSend({ t: "coopStart", id: m.id, kind: coopWait.kind, enemy: monWire(enemy), endsIn });
-        startCoopBattle({ id: m.id, kind: coopWait.kind, enemy, endsAt: endsIn ? Date.now() + endsIn : null, owner: true });
+        netSend({ t: "coopStart", id: m.id, kind: coopWait.kind, enemy: monWire(enemy) });
+        startCoopBattle({ id: m.id, kind: coopWait.kind, enemy, owner: true });
         break;
       }
       case "coopStart": {
@@ -4579,8 +4641,7 @@ export default function App() {
         const enemy = cleanMon(raw, new Set([...team, ...box].map((x) => x.id)));
         if (!enemy) break;
         enemy.hp = enemy.maxHp;
-        const endsIn = clampInt(m.endsIn, 0, RAID_MS, 0);
-        startCoopBattle({ id: String(m.id), kind: m.kind === "raid" ? "raid" : "team", enemy, endsAt: endsIn ? Date.now() + endsIn : null, owner: false });
+        startCoopBattle({ id: String(m.id), kind: m.kind === "raid" ? "raid" : "team", enemy, owner: false });
         break;
       }
       case "coopHit": {
@@ -4689,7 +4750,7 @@ export default function App() {
     switch (m.t) {
       case "duelInvite": {
         const wire = (Array.isArray(m.team) ? m.team : []).slice(0, DUEL_SIZE).filter((x) => x && DEX[x.species]).map((x) => ({ species: x.species, evolved: x.evolved === true, shiny: x.shiny === true }));
-        if (!partnerOkNow() || screen !== "world" || trade || coopWait || coopInvite || duelSetup || duelWait || dgInvite || dgWait || dgPad || dgLock || !wire.length || !team.length) { netSend({ t: "duelNo", id: m.id, busy: true }); break; }
+        if (!partnerOkNow() || screen !== "world" || harbourOpen || voyageOpen || trade || coopWait || coopInvite || duelSetup || duelWait || dgInvite || dgWait || dgPad || dgLock || !wire.length || !team.length) { netSend({ t: "duelNo", id: m.id, busy: true }); break; }
         const need = Math.min(wire.length, team.length);
         setDuelSetup({ mode: "answer", id: m.id, hc: clampInt(m.hc, -30, 30, 0), theirs: wire, picks: team.slice(0, need).map((x) => x.id) });
         play("encounter");
@@ -4800,17 +4861,15 @@ export default function App() {
   function claimVault() {
     const run = dgLive.current.run;
     if (!run || run.claimed || !run.flags.d4) return;
-    const secs = Math.max(1, Math.round(((run.doneAt || Date.now()) - run.t0) / 1000));
     setDgRun((r) => (r ? { ...r, claimed: true } : r));
     setCoins((c) => addCap(c, 150, COIN_MAX));
     const egg = eggs.length < 3;
     if (egg) setEggs((e) => (e.length < 3 ? [...e, 30] : e));
     else setInv((v) => ({ ...v, megaball: addCap(v.megaball, 1, ITEM_MAX) }));
-    const best = !vaultRec.best || secs < vaultRec.best;
-    setVaultRec((v) => ({ n: Math.min(99999, v.n + 1), best: v.best ? Math.min(v.best, secs) : secs }));
+    setVaultRec((v) => ({ n: Math.min(99999, v.n + 1), best: v.best }));
     flushNowRef.current = true;
     play("victory");
-    showToast(`🎁 Vault treasure! +150 coins and ${egg ? "a Mystery Egg 🥚" : "a Mega Ball"}. Your time: ${dgTime(secs)}${best ? " — a new best!" : ""}`, 6500);
+    showToast(`🎁 Vault treasure! +150 coins and ${egg ? "a Mystery Egg 🥚" : "a Mega Ball"}.`, 6500);
   }
   // Called when the player steps onto a tile inside the vault
   function dgStep(t) {
@@ -4889,12 +4948,6 @@ export default function App() {
     const t = setInterval(() => { const r = dgLive.current.run; if (r) netSend({ t: "dgEv", id: r.id, f: r.flags, c: r.chg }); }, 2500);
     return () => clearInterval(t);
   }, [!!dgRun, connected]); // eslint-disable-line
-  // Run clock
-  useEffect(() => {
-    if (!dgRun || dgRun.doneAt) return undefined;
-    const t = setInterval(() => setDgNow(Date.now()), 1000);
-    return () => clearInterval(t);
-  }, [!!dgRun, dgRun && dgRun.doneAt]); // eslint-disable-line
   const dgOpenCount = dgRun ? Object.values(dgRun.flags).filter(Boolean).length : 0;
   useEffect(() => {
     if (dgRun && dgOpenCount > dgOpenPrev.current) {
@@ -4919,7 +4972,7 @@ export default function App() {
     if (typeof m.id !== "string" || m.id.length > 24) return;
     switch (m.t) {
       case "dgInvite":
-        if (!partnerOkNow() || screen !== "world" || trade || coopWait || coopInvite || duelSetup || duelWait || dgInvite || dgWait || dgPad || dgLock) { netSend({ t: "dgNo", id: m.id, busy: true }); break; }
+        if (!partnerOkNow() || screen !== "world" || harbourOpen || voyageOpen || trade || coopWait || coopInvite || duelSetup || duelWait || dgInvite || dgWait || dgPad || dgLock) { netSend({ t: "dgNo", id: m.id, busy: true }); break; }
         setDgPrompt(false);
         setDgInvite({ id: m.id });
         play("encounter");
@@ -4968,7 +5021,7 @@ export default function App() {
       const tg = e.target;
       const typing = tg && (tg.tagName === "INPUT" || tg.tagName === "TEXTAREA" || tg.isContentEditable);
       if (typing && k !== "escape") return; // letters typed into a box are just letters
-      const modalOpen = gymPrompt || elitePrompt || rivalPrompt || shopOpen || saveOpen || dashOpen || dexOpen || boxOpen || towerPrompt || tablesOpen || cardOpen || minePrompt || craftOpen || topicPrompt || medalsOpen || netOpen || trade || giftOpen || coopInvite || duelSetup || dgPrompt || dgInvite || dgPad || dgLock;
+      const modalOpen = gymPrompt || elitePrompt || rivalPrompt || shopOpen || saveOpen || dashOpen || dexOpen || boxOpen || towerPrompt || tablesOpen || cardOpen || minePrompt || craftOpen || topicPrompt || medalsOpen || netOpen || trade || giftOpen || coopInvite || duelSetup || dgPrompt || dgInvite || dgPad || dgLock || harbourOpen || voyageOpen;
       if (emoteBar && /^[1-6]$/.test(k)) { e.preventDefault(); sendEmote(EMOTES[Number(k) - 1]); return; }
       if (k === "g") { if (!modalOpen || netOpen) { e.preventDefault(); setNetOpen((o) => !o); } return; }
       if (k === "e") { if (!modalOpen && connected) { e.preventDefault(); setEmoteBar((o) => !o); } return; }
@@ -4979,7 +5032,7 @@ export default function App() {
         e.preventDefault(); setOpen((d) => !d); return;
       }
       if (k === "h") { if (!modalOpen) { e.preventDefault(); setHudMin((d) => !d); } return; }
-      if (k === "escape") { setShopOpen(false); setSaveOpen(false); setDashOpen(false); setDexOpen(false); setBoxOpen(false); setTablesOpen(false); setTowerPrompt(null); setCardOpen(false); setMinePrompt(null); setCraftOpen(false); setMedalsOpen(false); setNetOpen(false); setEmoteBar(false); setGiftOpen(false); if (trade) cancelTrade(); if (duelSetup) closeDuelSetup(); if (dgPrompt) setDgPrompt(false); if (dgPad) setDgPad(null); if (dgLock) { dgLockOffRef.current = true; setDgLock(null); } if (topicPrompt) { setPos(topicPrompt.back); setTopicPrompt(null); } return; }
+      if (k === "escape") { setHarbourOpen(false); setVoyageOpen(false); setShopOpen(false); setSaveOpen(false); setDashOpen(false); setDexOpen(false); setBoxOpen(false); setTablesOpen(false); setTowerPrompt(null); setCardOpen(false); setMinePrompt(null); setCraftOpen(false); setMedalsOpen(false); setNetOpen(false); setEmoteBar(false); setGiftOpen(false); if (trade) cancelTrade(); if (duelSetup) closeDuelSetup(); if (dgPrompt) setDgPrompt(false); if (dgPad) setDgPad(null); if (dgLock) { dgLockOffRef.current = true; setDgLock(null); } if (topicPrompt) { setPos(topicPrompt.back); setTopicPrompt(null); } return; }
       if (modalOpen) return;
       let dx = 0, dy = 0;
       if (k === "arrowup" || k === "w") dy = -1;
@@ -5000,7 +5053,7 @@ export default function App() {
       if (riding && region !== VAULT) {
         const fx2 = nx + dx, fy2 = ny + dy;
         const midTile = MAPS[region][ny][nx];
-        const plain = !"HDEQVMKYOU><}{$@%#J~^".includes(midTile);
+        const plain = !"HDEQVMKYOU><}{$@%#J~^&*".includes(midTile);
         if (plain && fx2 >= 0 && fy2 >= 0 && fx2 < COLS && fy2 < ROWS && !SOLID.has(MAPS[region][fy2][fx2])) {
           nx = fx2; ny = fy2;
         }
@@ -5047,6 +5100,12 @@ export default function App() {
         return;
       }
       if (region === VAULT) { if (dgStepRef.current) dgStepRef.current(t); return; }
+      if (t === "&") { setHarbourOpen(true); play("select"); return; }
+      if (t === "*") {
+        if (!harbour.jetty.s) showToast("🛶 The waka needs somewhere to tie up. Build the Jetty at the Harbour Office first!", 3600);
+        else { setVoyageOpen(true); play("select"); }
+        return;
+      }
       if (t === "J") { if (dgGateRef.current) dgGateRef.current(p); return; }
       if (t === "H") {
         setTeam((tm) => tm.map((m) => ({ ...m, hp: m.maxHp })));
@@ -5087,7 +5146,7 @@ export default function App() {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [screen, region, badge1, badge2, champion, caughtCount, rivalStage, night, avgLevel, skill, steps, gymPrompt, elitePrompt, rivalPrompt, shopOpen, saveOpen, dashOpen, dexOpen, boxOpen, towerPrompt, tablesOpen, cardOpen, minePrompt, craftOpen, legendAwake, riding, activeRivalSpot, showToast, topicPrompt, medalsOpen, topicBadges, netOpen, trade, giftOpen, emoteBar, connected, coopInvite, duelSetup, dgPrompt, dgInvite, dgPad, dgLock, dgRun]); // eslint-disable-line
+  }, [screen, region, badge1, badge2, champion, caughtCount, rivalStage, night, avgLevel, skill, steps, gymPrompt, elitePrompt, rivalPrompt, shopOpen, saveOpen, dashOpen, dexOpen, boxOpen, towerPrompt, tablesOpen, cardOpen, minePrompt, craftOpen, harbourOpen, voyageOpen, harbour, legendAwake, riding, activeRivalSpot, showToast, topicPrompt, medalsOpen, topicBadges, netOpen, trade, giftOpen, emoteBar, connected, coopInvite, duelSetup, dgPrompt, dgInvite, dgPad, dgLock, dgRun]); // eslint-disable-line
 
   function onBattleEnd(result) {
     graceRef.current = 4;
@@ -5114,11 +5173,6 @@ export default function App() {
         }
         setScreen("world");
         showToast(`${raid ? "👹 RAID CLEARED!" : "⚔ Team victory!"} +${reward} coins${teamups ? ` · 🤝 ${teamups} team-up attack${teamups > 1 ? "s" : ""}` : ""}.${gift}`, 5200);
-        return;
-      }
-      if (result === "raidfail") {
-        setScreen("world");
-        showToast("👹 The raid boss got away! Heal up and try another raid together.", 4200);
         return;
       }
       // blackout / ran fall through to the normal handling below
@@ -5160,6 +5214,14 @@ export default function App() {
       if (luckyWins > 0) setLuckyWins((n) => Math.max(0, n - 1));
       // Rewards grow with level, but gently — so coins stay meaningful late game
       let reward = kind === "wild" ? 8 + Math.round(enemyLevels * 1.5) : enemyLevels * 2;
+      if (kind === "reef") {
+        reward += 80;
+        setCoins((c) => addCap(c, reward, COIN_MAX)); play("coin");
+        const had = caught.reefwarden, dest = had ? null : handleCatch(makeMon("reefwarden", Math.max(5, avgLevel)));
+        setScreen("world");
+        showToast(`🌊 Reefwarden bows to you! +${reward} coins.${had ? "" : dest === "full" ? " (No room in your Box: make space and call again!)" : dest === "box" ? " It joined you (sent to your Box)!" : " It joined your team!"}`, 5200);
+        return;
+      }
       if (kind === "gym1") reward += 60;
       if (kind === "topic") reward += 80;
       if (kind === "gym2") reward += 100;
@@ -5276,7 +5338,7 @@ export default function App() {
   /* ----- screens ----- */
 
   // Keep the newest full state handy so a closing tab (or another tab taking over) can save it instantly
-  window.gameScreen = frozen || (screen === "world" && (gymPrompt || elitePrompt || rivalPrompt || shopOpen || saveOpen || dashOpen || dexOpen || boxOpen || towerPrompt || tablesOpen || cardOpen || minePrompt || craftOpen || topicPrompt || medalsOpen || netOpen || trade || giftOpen || coopInvite || duelSetup || dgPrompt || dgInvite || dgPad || dgLock)) ? "panel" : screen;
+  window.gameScreen = frozen || (screen === "world" && (gymPrompt || elitePrompt || rivalPrompt || shopOpen || saveOpen || dashOpen || dexOpen || boxOpen || towerPrompt || tablesOpen || cardOpen || minePrompt || craftOpen || topicPrompt || medalsOpen || netOpen || trade || giftOpen || coopInvite || duelSetup || dgPrompt || dgInvite || dgPad || dgLock || harbourOpen || voyageOpen)) ? "panel" : screen;
   latestSaveRef.current = screen !== "title" && screen !== "starter" && team.length ? { v: 2, ...durableState() } : null;
 
   if (frozen) {
@@ -5538,8 +5600,9 @@ export default function App() {
           onTopicProgress={handleTopicProgress}
           onGkCorrect={() => setGkCorrect((n) => n + 1)}
           use3D={use3D}
-          region={region === VAULT ? 1 : region === ISLES ? 0 : region}
+          region={region === VAULT ? 1 : region}
           isNight={night}
+          onFeat={bumpFeat}
           onEnd={onDuelEnd}
         />
       </Frame>
@@ -5563,7 +5626,7 @@ export default function App() {
           isNight={night}
           rarity={battleConfig.rarity}
           use3D={use3D}
-          region={region === VAULT ? 1 : region === ISLES ? 0 : region}
+          region={region === VAULT ? 1 : region}
           xpShare={xpShare}
           lucky={luckyWins > 0}
           onCatch={handleCatch}
@@ -5580,6 +5643,7 @@ export default function App() {
           coop={battleConfig.coop || null}
           coopHp={coopHp}
           onCoopHit={onCoopHit}
+          onFeat={bumpFeat}
           coopNote={coopNote}
           partnerName={partnerTag}
           onEnd={onBattleEnd}
@@ -5651,10 +5715,11 @@ export default function App() {
           ? { position: "relative", width: "100%", height: "100%" }
           : { position: "relative", width: COLS * TILE, height: ROWS * TILE, border: "5px solid #0f172a", boxShadow: "0 0 0 5px #334155" }}>
           {use3D ? (
-            <World3D region={region} pos={pos} night={night && region !== VAULT} outfit={outfit} doors={dgClosedDoors}
+            <World3D harbour={harbour} region={region} pos={pos} night={night && region !== VAULT} outfit={outfit} doors={dgClosedDoors}
               mount={riding ? team.find((m) => m.id === riding) : null}
               rivalSpot={activeRivalSpot} partner={partner} emotes={emotes} />
           ) : <WorldGrid region={region} />}
+          {!use3D && region === ISLES && PROJECTS.map((p) => (harbour[p.id].s ? <div key={p.id} data-testid={`h2d-${p.id}`} style={{ position: "absolute", zIndex: 3, left: HARBOUR_2D[p.id][0] * TILE, top: HARBOUR_2D[p.id][1] * TILE - 4, fontSize: 18 + harbour[p.id].s * 6, lineHeight: 1 }}>{p.emoji}</div> : null))}
 
           {!use3D && activeRivalSpot && activeRivalSpot.region === region && (
             <div style={{ position: "absolute", left: activeRivalSpot.x * TILE + 3, top: activeRivalSpot.y * TILE - 6, zIndex: 4 }}>
@@ -5737,7 +5802,7 @@ export default function App() {
                 <div style={{ fontSize: 7, color: "#fbbf24", marginBottom: 5 }}>🪙 {coins} · 📕 {caughtCount}/{SPECIES_LIST.length}</div>
                 {region===ISLES&&<div style={{maxWidth:165,font:"bold 12px/1.4 system-ui",color:"#a1f5ec",marginBottom:6}}>
                   TIDEGLASS · {["skiffin","coralyn","voltide"].filter(k=>caught[k]).length}/3 caught
-                  <div style={{color:"#fef3cc"}}>{caught.reefwarden?"★ Reefwarden recruited":linked?"Both beacons lit!": "Two players · stand on opposite north diamonds."}</div>
+                  <div style={{color:"#fef3cc"}}>{caught.reefwarden?"★ Reefwarden recruited":linked?"Both beacons lit!" : !harbour.jetty.s ? "Next: visit the Harbour Office." : voyages < 5 ? `⭐ ${voyages}/5 · Sail from the Waka Wharf.` : !harbour.light.s ? "Next: build the Lighthouse." : "Call Reefwarden at the Waka Wharf!"}</div>
                   {linked&&!coopWait&&!coopInvite&&<button style={hudBtn} onClick={()=>inviteCoop("raid",true)}>Summon Reefwarden</button>}
                 </div>}
                 {(eggs.length > 0 || luckyWins > 0 || xpShare) && (
@@ -5904,7 +5969,7 @@ export default function App() {
                     {connected ? `✓ Linked with ${partner ? partner.name : "your partner"}!` : netStatus && netStatus.s === "waiting" ? "Waiting for the other laptop to join…" : "Linking up…"}
                   </div>
                   <div style={{ fontSize: 7, color: "#6b7280", lineHeight: 2, marginBottom: 12, textAlign: "left" }}>
-                    🧭 GO TO jumps next to your partner · 😄 E sends an emote · 🔁 TRADE swaps Mathimals (a traded Mathimal evolves on arrival!) · 🎁 GIFT shares coins and items · ⚔ TEAM battles and 👹 RAIDS: battle side by side, and answer together within 3 seconds for a TEAM-UP attack
+                    🧭 GO TO jumps next to your partner · 😄 E sends an emote · 🔁 TRADE swaps Mathimals (a traded Mathimal evolves on arrival!) · 🎁 GIFT shares coins and items · ⚔ TEAM battles and 👹 RAIDS: battle side by side, and make a TEAM-UP attack each time you have both landed a hit
                   </div>
                   <PixelButton small color="#fecaca" onClick={() => { play("select"); leaveRoom(); }}>LEAVE ROOM</PixelButton>
                 </>
@@ -5986,7 +6051,6 @@ export default function App() {
             <div key={`door-${d.x}-${d.y}`} style={{ position: "absolute", left: d.x * TILE, top: d.y * TILE, width: TILE, height: TILE, background: "#57534e", boxShadow: "inset 0 0 0 3px #a78bfa" }} />
           ))}
           {region === VAULT && dgRun && (() => {
-            const secs = Math.max(0, Math.round(((dgRun.doneAt || dgNow || Date.now()) - dgRun.t0) / 1000));
             const dots = (n, of) => "●".repeat(Math.max(0, Math.min(of, n))) + "○".repeat(Math.max(0, of - n));
             const linkOk = connected && partner && !partner.gone;
             let hint, extra = null;
@@ -6033,7 +6097,7 @@ export default function App() {
                 background: "rgba(15,23,42,0.92)", border: "3px solid #7c3aed", borderRadius: 10, padding: "8px 12px",
                 fontFamily: FONT, color: "#e9d5ff", textAlign: "center", pointerEvents: "none",
               }}>
-                <div style={{ fontSize: 8, color: "#fde047" }}>🏛 TWIN VAULT · {dgRoom <= 4 ? `ROOM ${dgRoom} OF 4` : "SOLVED!"} · ⏱ {dgTime(secs)}</div>
+                <div style={{ fontSize: 8, color: "#fde047" }}>🏛 TWIN VAULT · {dgRoom <= 4 ? `ROOM ${dgRoom} OF 4` : "SOLVED!"}</div>
                 <div style={{ fontSize: 7, lineHeight: 1.9, marginTop: 5 }}>{hint}</div>
                 {extra}
                 {!linkOk && <div style={{ fontSize: 7, marginTop: 6, color: "#fca5a5" }}>📡 Link lost. The puzzles need both of you: link up again, or leave by the green EXIT.</div>}
@@ -6142,7 +6206,7 @@ export default function App() {
                   {answer ? `${partner ? partner.name : "YOUR PARTNER"} challenges you to a DUEL!` : `Challenge ${partnerTag} to a DUEL!`}
                 </div>
                 <div style={{ fontSize: 7.5, color: "#4b5563", lineHeight: 2, marginBottom: 10 }}>
-                  You each answer your own questions at the same time. The faster correct answer strikes first.
+                  You each answer your own questions and can take as long as you like. Quick moves strike before Power moves.
                   <br />Every Mathimal battles at Lv{DUEL_LEVEL}, and your real team is never hurt.
                 </div>
                 {answer && (
@@ -6191,9 +6255,9 @@ export default function App() {
               </div>
               <div style={{ fontSize: 7.5, color: "#4b5563", lineHeight: 2, marginBottom: 14 }}>
                 {coopInvite.kind === "raid"
-                  ? "A huge boss with one shared HP bar and a 3-minute clock. Beat it together and it joins you both!"
+                  ? "A huge boss with one shared HP bar. Beat it together and it joins you both!"
                   : "One tough wild Mathimal, one shared HP bar."}
-                <br />Both get it right within 3 seconds for a 🤝 TEAM-UP attack!
+                <br />Each time you have BOTH landed a hit, you make a 🤝 TEAM-UP attack!
               </div>
               <div style={{ display: "flex", gap: 12, justifyContent: "center" }}>
                 <PixelButton small color="#86efac" onClick={() => answerInvite(true)}>LET'S GO!</PixelButton>
@@ -6336,7 +6400,8 @@ export default function App() {
               <div style={{ fontSize: 8, color: minePrompt.msg ? "#dc2626" : "#6b7280", lineHeight: 1.8, marginBottom: 10 }}>
                 {minePrompt.msg || "Solve it to swing your pickaxe! ⛏"}
               </div>
-              <div style={{ fontSize: 20, color: "#1f2937", marginBottom: 10 }}>{minePrompt.q.text} = ?</div>
+              {minePrompt.show && <div style={{ display: "flex", justifyContent: "center", marginBottom: 10 }}><ShowMe q={minePrompt.q} /></div>}
+              <div style={{ fontSize: minePrompt.q.text.length > 14 ? 10 : 20, lineHeight: 1.7, color: "#1f2937", marginBottom: 10 }}>{minePrompt.q.text}{minePrompt.q.text.length > 14 ? "" : " = ?"}</div>
               <input
                 autoFocus
                 value={minePrompt.input}
@@ -6354,6 +6419,10 @@ export default function App() {
               </div>
             </Modal>
           )}
+
+          {harbourOpen && <Modal wide><HarbourPanel harbour={harbour} onBuilt={onBuilt} onClose={() => setHarbourOpen(false)} /></Modal>}
+          {voyageOpen && <Modal wide><VoyagePanel stars={voyages} lighthouse={harbour.light.s > 0} canSummon={canSummon} reefCaught={!!caught.reefwarden}
+            onVoyage={onVoyage} onSummon={summonReef} onLeg={(ok, leg) => { play("correct"); recordStat("voyage", ok); window.noteResult({ op: "voyage", text: "" }, ok); }} onClose={() => setVoyageOpen(false)} /></Modal>}
 
           {craftOpen && (
             <Modal wide>
@@ -6551,7 +6620,7 @@ export default function App() {
                       color: "#1f2937", padding: "7px 4px", borderBottom: "2px solid #e5e7eb",
                     }}>
                       <span>{OP_LABELS[op] || op}</span>
-                      <span>{d.c}/{d.n} correct ({Math.round((d.c / d.n) * 100)}%) · avg {(d.t / d.n).toFixed(1)}s</span>
+                      <span>{d.c}/{d.n} correct ({Math.round((d.c / d.n) * 100)}%)</span>
                     </div>
                   ))}
                 </div>
@@ -6680,7 +6749,7 @@ export default function App() {
                 {qmode === "gk"
                   ? row("Brain Power", `${power}/10 · ${gkCorrect} right`)
                   : row("Maths Power", `${skill}/10`)}
-                {row("Twin Vault", vaultRec.n ? `solved ${vaultRec.n}× · best ${dgTime(vaultRec.best)}` : "—")}
+                {row("Twin Vault", vaultRec.n ? `solved ${vaultRec.n}×` : "—")}
                 {row("Duels", duelRec.w + duelRec.l ? `${duelRec.w} won · ${duelRec.l} lost${duelRec.s > 1 ? ` · 🔥 ${duelRec.s} in a row` : ""}` : "—")}
                 {row("Battles won today", sessionWins)}
                 <div style={{ display: "flex", gap: 6, alignItems: "center", justifyContent: "space-between", marginTop: 10, flexWrap: "wrap" }}>
@@ -7320,6 +7389,57 @@ class WorldScene extends VoxScene {
   }
 
   /* Twin Vault doors that are still shut (rebuilt whenever one opens) */
+  /* Tideglass Harbour: every stage changes what stands on the water. The jetty and pool keep the shape you designed. */
+  setHarbour(h) {
+    if (this.harbourGroup) { this.scene.remove(this.harbourGroup); disposeObject(this.harbourGroup); this.harbourGroup = null; }
+    if (!h) return;
+    const S = new VoxBatch(), G = new VoxBatch(), g = new THREE.Group();
+    const wood = ["#b7834a", "#c99459", "#a9763f"], pile = (x, z) => S.add(x, -0.4, z, 0.1, 0.8, 0.1, "#6b4423");
+    if (h.jetty.s) { // planks run west from the path
+      const k = Math.min(0.5, 2.7 / Math.max(1, h.jetty.a), 1.9 / Math.max(1, h.jetty.b)), L = h.jetty.a * k, Wd = h.jetty.b * k, z0 = 10.5;
+      for (let i = 0; i < h.jetty.a; i++) S.add(8.5 - k * (i + 0.5), 0.02, z0, k * 0.92, 0.1, Wd, wood[i % 3]);
+      [[8.4, -1], [8.4, 1], [8.6 - L, -1], [8.6 - L, 1]].forEach(([x, q]) => pile(x, z0 + (q * Wd) / 2));
+      if (h.jetty.s > 1) for (let i = 0; i <= 3; i++) { S.add(8.4 - (i * (L - 0.1)) / 3, 0.22, z0 - Wd / 2, 0.06, 0.34, 0.06, "#6b4423"); }
+      if (h.jetty.s > 1) S.add(8.45 - L / 2, 0.36, z0 - Wd / 2, L, 0.05, 0.05, "#fef3c7");
+      if (h.jetty.s > 2) [0, 1].forEach((i) => { const x = 8.35 - i * (L - 0.2); S.add(x, 0.5, z0 + Wd / 2, 0.07, 0.9, 0.07, "#374151"); G.add(x, 1, z0 + Wd / 2, 0.18, 0.18, 0.18, "#fde047"); });
+      // the waka hourua at the wharf
+      const wx = 11.55, wz = 11.45; [0, 0.34].forEach((d) => { S.add(wx + 0.1, -0.02, wz + d, 1.0, 0.16, 0.16, "#7c2d12"); S.add(wx + 0.62, 0.1, wz + d, 0.12, 0.24, 0.14, "#7c2d12"); S.add(wx - 0.42, 0.1, wz + d, 0.12, 0.24, 0.14, "#7c2d12"); });
+      S.add(wx + 0.1, 0.09, wz + 0.17, 0.6, 0.05, 0.5, "#c99459"); S.add(wx + 0.1, 0.6, wz + 0.17, 0.05, 1, 0.05, "#6b4423"); S.add(wx + 0.28, 0.62, wz + 0.17, 0.34, 0.66, 0.03, "#fef3c7"); S.add(wx + 0.28, 0.42, wz + 0.17, 0.35, 0.1, 0.035, "#dc2626");
+    }
+    if (h.market.s) for (let i = 0; i < h.market.s; i++) {
+      const x = 5.3 - i * 1.05, z = 8, c = ["#ef4444", "#3b82f6", "#f59e0b"][i];
+      S.add(x, 0, z, 1.05, 0.1, 0.9, wood[i]); pile(x, z + 0.4); S.add(x, 0.25, z - 0.1, 0.72, 0.4, 0.36, "#8b5a2b");
+      [-0.34, 0.34].forEach((d) => S.add(x + d, 0.5, z - 0.1, 0.05, 0.9, 0.05, "#6b4423"));
+      for (let k = 0; k < 4; k++) S.add(x - 0.315 + k * 0.21, 0.98, z - 0.05, 0.21, 0.08, 0.6, k % 2 ? "#f8fafc" : c);
+      S.add(x - 0.15, 0.49, z - 0.05, 0.2, 0.07, 0.1, "#93c5fd"); S.add(x + 0.16, 0.49, z - 0.05, 0.2, 0.07, 0.1, "#fda4af");
+    }
+    if (h.light.s) {
+      const x = 17.3, z = 11.9, n = 2 + h.light.s * 2;
+      S.add(x, -0.15, z, 1.3, 0.5, 1.2, "#6b7280"); S.add(x + 0.4, 0.1, z + 0.3, 0.5, 0.3, 0.4, "#78716c");
+      for (let i = 0; i < n; i++) { const w = 0.62 - i * 0.03; S.add(x, 0.28 + i * 0.36, z, w, 0.36, w, i % 2 ? "#ef4444" : "#f8fafc"); }
+      const y = 0.28 + n * 0.36; G.add(x, y + 0.03, z, 0.34, 0.34, 0.34, "#fde047"); S.add(x, y + 0.27, z, 0.5, 0.12, 0.5, "#1f2937");
+      if (h.light.s > 1) { G.add(x - 0.75, y + 0.03, z, 1, 0.08, 0.08, "#fef9c3"); G.add(x + 0.6, y + 0.03, z, 0.7, 0.08, 0.08, "#fef9c3"); }
+    }
+    if (h.shed.s) {
+      const x = 5.4, z = 12.3, w = 1 + h.shed.s * 0.45;
+      S.add(x, 0, z, w + 0.2, 0.12, 1, wood[0]); [[-1, -1], [1, -1], [-1, 1], [1, 1]].forEach(([a, b]) => S.add(x + a * w * 0.45, 0.42, z + b * 0.38, 0.09, 0.8, 0.09, "#6b4423"));
+      for (let k = 0; k < 4; k++) S.add(x, 0.85 + k * 0.11, z, w + 0.1, 0.11, 1.05 - k * 0.27, k % 2 ? "#9f1239" : "#be123c");
+      S.add(x, 0.14, z, w * 0.7, 0.16, 0.2, "#7c2d12"); if (h.shed.s > 2) S.add(x, 0.14, z + 0.3, w * 0.6, 0.14, 0.16, "#92400e");
+    }
+    if (h.garden.s) for (let i = 0; i < h.garden.s; i++) {
+      const x = 14.1 + i * 1.05, z = 5.6; S.add(x, 0, z, 0.98, 0.18, 0.9, "#7c4a21");
+      for (let a = 0; a < 3; a++) for (let b = 0; b < 3; b++) { const c = ["#a855f7", "#22c55e", "#facc15"][a]; S.add(x - 0.3 + a * 0.3, 0.2, z - 0.28 + b * 0.28, 0.08, 0.2 + a * 0.08, 0.08, "#15803d"); S.add(x - 0.3 + a * 0.3, 0.33 + a * 0.08, z - 0.28 + b * 0.28, 0.13, 0.12, 0.13, c); }
+    }
+    if (h.square.s) {
+      const x = 15, z = 8, w = 1.5 + h.square.s * 0.55, pw = Math.min(w * 0.7, 0.25 + h.square.a * 0.16), pd = Math.min(0.62, 0.12 + h.square.b * 0.08);
+      S.add(x, 0.02, z, w, 0.14, 0.96, "#e7e5e4"); G.add(x, 0.1, z, pw, 0.03, pd, "#38bdf8");
+      G.add(x, 0.3, z, 0.08, 0.4 + h.square.s * 0.12, 0.08, "#bae6fd");
+      if (h.square.s > 1) [-1, 1].forEach((d) => { S.add(x + d * w * 0.43, 0.3, z - 0.3, 0.1, 0.5, 0.1, "#7a5230"); S.add(x + d * w * 0.43, 0.66, z - 0.3, 0.34, 0.3, 0.34, "#16a34a"); });
+    }
+    g.add(S.build(new THREE.MeshLambertMaterial({ color: 0xffffff }))); g.add(G.build(new THREE.MeshBasicMaterial({ color: 0xffffff }), false, false));
+    this.harbourGroup = g; this.scene.add(g);
+  }
+
   setDoors(list) {
     if (this.doorMesh) { disposeObject(this.doorMesh); this.doorMesh = null; }
     if (!list || !list.length) return;
@@ -7475,6 +7595,14 @@ class WorldScene extends VoxScene {
           G.add(x,0.035,z,0.89,0.07,0.89,light);
           S.add(x,0.08,z,0.63,0.04,0.63,"#1b4261");
           G.add(x,0.15,z,0.28,0.26,0.28,light,0.75);break;
+        }
+        case "&": case "*": { // Harbour Office and Waka Wharf
+          const office = ch === "&", c1 = office ? "#0f766e" : "#1d4ed8";
+          ground(x, z, pickC(PAL.path, r), PAL.dirt);
+          S.add(x, 0.02, z, 0.94, 0.05, 0.94, c1); G.add(x, 0.05, z, 0.7, 0.05, 0.7, office ? "#5eead4" : "#93c5fd");
+          S.add(x - 0.36, 0.5, z - 0.36, 0.1, 1, 0.1, "#7a5230"); S.add(x + 0.36, 0.5, z - 0.36, 0.1, 1, 0.1, "#7a5230"); S.add(x, 0.95, z - 0.36, 0.95, 0.34, 0.1, c1);
+          const tag = textSprite(office ? "HARBOUR OFFICE" : "WAKA WHARF", "#fde047", 30); tag.position.set(x + (office ? -0.9 : 0.9), 1.5, z); this.mapGroup.add(tag);
+          break;
         }
         case "P": ground(x, z, pickC(PAL.path, r), PAL.dirt, -0.04); break;
         case "W":
@@ -7893,9 +8021,9 @@ class BattleScene extends VoxScene {
     this.sun.intensity = look.sunI * (night ? 0.35 : 1);
 
     const S = new VoxBatch(), G = new VoxBatch();
-    const capPal = [["#79c766", "#71bf5e", "#82ce6e"], ["#5d5650", "#665e57", "#57504a"], ["#f4f9fd", "#e9f2f9", "#f9fcfe"]][region];
-    const rimC = ["#4e9a3f", "#3e3732", "#b9d3e6"][region];
-    const groundC = ["#68b252", "#4a423c", "#e3eef6"][region];
+    const capPal = [["#79c766", "#71bf5e", "#82ce6e"], ["#5d5650", "#665e57", "#57504a"], ["#f4f9fd", "#e9f2f9", "#f9fcfe"], 0, ["#f2c883", "#ffe1ac", "#eebf74"]][region];
+    const rimC = ["#4e9a3f", "#3e3732", "#b9d3e6", 0, "#b98645"][region];
+    const groundC = ["#68b252", "#4a423c", "#e3eef6", 0, "#1f9fb8"][region];
     const ground = new THREE.Mesh(new THREE.BoxGeometry(80, 1, 80), new THREE.MeshLambertMaterial({ color: groundC }));
     ground.position.y = -0.5;
     ground.receiveShadow = true;
@@ -7927,6 +8055,13 @@ class BattleScene extends VoxScene {
         const h = 0.6 + r * 2.4;
         S.add(x, h / 2, z, 1.2 + r, h, 1.1, pickC(["#3b3531", "#433c37", "#35302c"], r));
         if (r > 0.6) G.add(x + 0.9, 0.03, z + 0.6, 1.1, 0.06, 0.9, "#ff7a1a");
+      } else if (region === ISLES) { // sandy islets with palms, reef rocks and coral
+        if (i % 3 === 0) {
+          const h = 1.7 + r * 1.3;
+          S.add(x, 0.06, z, 2, 0.14, 1.7, "#f2c883"); S.add(x, h / 2, z, 0.22, h, 0.22, "#a16b3c"); S.add(x + 0.08, h * 0.8, z, 0.22, h * 0.4, 0.22, "#8f5c31");
+          for (let k = 0; k < 6; k++) { const an = k * 1.05; S.add(x + 0.08 + Math.cos(an) * 0.55, h + 0.02, z + Math.sin(an) * 0.55, 1.05, 0.1, 0.24, k % 2 ? "#16a34a" : "#22b35a", -an); }
+        } else if (i % 3 === 1) { S.add(x, 0.15 + r * 0.25, z, 0.8 + r, 0.4 + r * 0.6, 0.9, "#64748b"); S.add(x, 0.02, z, 1.4 + r, 0.05, 1.3, "#a5f3fc"); }
+        else { S.add(x, 0.25, z, 0.14, 0.5, 0.14, "#ff7869"); S.add(x + 0.2, 0.38, z, 0.14, 0.4, 0.14, "#fb7185"); S.add(x - 0.18, 0.3, z, 0.12, 0.3, 0.12, "#fbba39"); }
       } else {
         const h = 0.8 + r * 2.2;
         S.add(x, h / 2, z, 1.1, h, 1.1, pickC(["#bfe3f5", "#a8d6ef"], r));
@@ -7939,7 +8074,7 @@ class BattleScene extends VoxScene {
       const x = (srand(i, 1, region) - 0.5) * 12 + 0.3, z = (srand(i, 2, region) - 0.5) * 9 - 1;
       if (Math.hypot(x - BATTLE_SLOTS.enemy.base.x, z - BATTLE_SLOTS.enemy.base.z) < 1.6) continue;
       if (Math.hypot(x - BATTLE_SLOTS.player.base.x, z - BATTLE_SLOTS.player.base.z) < 1.8) continue;
-      const c = [["#3a9a44", "#2f8a3a", "#46a84d"], ["#5d7a1f", "#4a443f", "#6b8a22"], ["#9cc8f0", "#ffffff", "#b5d8f5"]][region];
+      const c = [["#3a9a44", "#2f8a3a", "#46a84d"], ["#5d7a1f", "#4a443f", "#6b8a22"], ["#9cc8f0", "#ffffff", "#b5d8f5"], 0, ["#ff867c", "#a5f3fc", "#35cdb0"]][region];
       for (let b = 0; b < 3; b++) {
         const h = 0.1 + srand(i, 5 + b) * 0.14;
         S.add(x + (b - 1) * 0.07, h / 2, z + srand(i, b) * 0.08, 0.045, h, 0.045, pickC(c, srand(i, 4 + b)));
@@ -8161,7 +8296,7 @@ const getBattleScene = () => (_battleScene = _battleScene || new BattleScene());
 
 /* ---------------------------- React wrappers ---------------------------- */
 
-function World3D({ region, pos, night, mount, outfit, rivalSpot, partner, emotes, doors }) {
+function World3D({ harbour, region, pos, night, mount, outfit, rivalSpot, partner, emotes, doors }) {
   const ref = useRef(null);
   const sceneRef = useRef(null);
   useEffect(() => {
@@ -8172,6 +8307,8 @@ function World3D({ region, pos, night, mount, outfit, rivalSpot, partner, emotes
   }, []);
   useEffect(() => { sceneRef.current.setRegion(MAPS[region], region); }, [region]);
   useEffect(() => { sceneRef.current.setPlayerTile(pos.x, pos.y); }, [region, pos.x, pos.y]);
+  const hKey = region === ISLES ? JSON.stringify(harbour) : "";
+  useEffect(() => { sceneRef.current.setHarbour(hKey ? harbour : null); }, [hKey]); // eslint-disable-line
   const doorKey = JSON.stringify(doors || []);
   useEffect(() => { sceneRef.current.setDoors(doors || []); }, [doorKey, region]); // eslint-disable-line
   useEffect(() => { sceneRef.current.setNight(night); }, [night]);
@@ -8208,7 +8345,7 @@ function Battle3D({ enemy, active, region, isNight, kind, enemyHurt, playerHurt,
   useEffect(() => { sRef.current.setTrainer(TRAINER_SPRITE[kind] || null); }, [kind]);
   const eVis = monVisual(enemy);
   const eKey = `${enemy.id}:${JSON.stringify(eVis)}`;
-  useEffect(() => { sRef.current.setMon("enemy", enemy, eVis, kind === "raid" ? 1.7 : DEX[enemy.species].legendary ? 1.3 : 1); }, [eKey]); // eslint-disable-line
+  useEffect(() => { sRef.current.setMon("enemy", enemy, eVis, kind === "raid" ? 1.7 : kind === "reef" ? 1.55 : DEX[enemy.species].legendary ? 1.3 : 1); }, [eKey]); // eslint-disable-line
   const aVis = active ? monVisual(active) : null;
   const aKey = active ? `${active.id}:${JSON.stringify(aVis)}` : "";
   useEffect(() => { sRef.current.setMon("player", active, aVis); }, [aKey]); // eslint-disable-line
@@ -8222,74 +8359,103 @@ function Battle3D({ enemy, active, region, isNight, kind, enemyHurt, playerHurt,
   return <div ref={ref} style={{ position: "absolute", left: 0, right: 0, top: 0, bottom: 163, zIndex: 0 }} />;
 }
 
-if (typeof window !== "undefined") window.__mqDebug = { world: () => _worldScene, battle: () => _battleScene, MAPS, quality: QUALITY, readSaveCode, encodeFullCode, validateState, fnv32, dgClue, dgNewRun, genTopicQuestion, genQuestion, TOPICS, MEDALS, medalEarned, progressTier, sameFraction, BOX_MAX, BOX_STORE_MAX, rewardHash, REWARD_CODES, genGkQuestion, gkTierFor, GK_BANK, cleanName };
+if (typeof window !== "undefined") window.__mqDebug = { modelFor, strategyQuestion, strategiesFor, rollQuestion, genLeg, PROJECTS, VOYAGES, TOPIC_GEN, world: () => _worldScene, battle: () => _battleScene, MAPS, quality: QUALITY, readSaveCode, encodeFullCode, validateState, fnv32, dgClue, dgNewRun, genTopicQuestion, genQuestion, TOPICS, MEDALS, medalEarned, progressTier, sameFraction, BOX_MAX, BOX_STORE_MAX, rewardHash, REWARD_CODES, genGkQuestion, gkTierFor, GK_BANK, cleanName };
 
-// Device-local practice, profiles and touch controls
-(()=>{
- const ember=document.title.includes('Emberdeep'),slot=new URLSearchParams(location.search).get('slot'),id=/^[2-9]$/.test(slot)?slot:'1',key=(ember?'emberdeep-save-v1':'mathimal-quest-autosave')+(id==='1'?'':'-slot'+id),logKey=key+'-practice1';
- const read=(k,f)=>{try{return JSON.parse(localStorage.getItem(k))??f}catch{return f}};
- const stats=read(logKey,{skills:{},queue:[],count:0});
- function persist(){try{localStorage.setItem(logKey,JSON.stringify(stats))}catch{}}
- window.focusSkill=()=>Object.entries(stats.skills).filter(([k,v])=>v.n>=4&&v.right/v.n<0.8).sort((a,b)=>a[1].right/a[1].n-b[1].right/b[1].n)[0]?.[0];
- window.noteResult=(q,ok)=>{
- try{
- const skill=q.sub|| (q.table?q.table+'× table':q.op||'Mixed'),a=stats.skills[skill]??={n:0,right:0};
- a.n++;if(ok)a.right++;stats.count++;
- const text=q.prompt||q.text;
- if(!ok&&!q.svg&&!q.diagram&&q.type!=='lock'&&text&&!/<[^>]+>/.test(text)&&!q.art&&!q.html&&!q.visual){
- stats.queue=stats.queue.filter(v=>v.text!==text);
- stats.queue.push({text,answer:String(q.answer),explain:String(q.explain||''),due:stats.count+3,time:Date.now()+600000,step:0});stats.queue=stats.queue.slice(-40)}
- persist()
- }catch{}};
- const button=(host,label,fn)=>{let b=document.createElement('button');b.textContent=label;b.onclick=fn;host.append(b);return b};
- const dlg=document.createElement('dialog');dlg.id='journey';document.body.append(dlg);
- const dock=document.createElement('div');dock.id='dock';document.body.append(dock);
- const css=document.createElement('style');css.textContent=`
- #dock{position:fixed;bottom:5px;left:5px;z-index:99999}#journey{margin:auto;background:#10243b;color:#ecf7ff;font:16px/1.5 system-ui;padding:20px;border:1px solid #5885a6;border-radius:18px;max-height:85dvh;width:min(92vw,420px);overflow:auto;box-sizing:border-box;touch-action:pan-y}#journey::backdrop{background:#060e20cc}
- #dock button,#journey button,#pad button{font:bold 14px system-ui;background:#184668;color:white;border:1px solid #719db2;border-radius:12px;padding:9px;margin:3px;min-height:40px;touch-action:manipulation;cursor:pointer}
- #journey button:hover,#pad button:active{background:#126a64}#journey h2{color:#8de6cd;font-size:20px;margin:12px 0}#journey input{width:95%;padding:10px;color:#12243a;background:white;font-size:16px;user-select:text}
- #pad{position:fixed;bottom:12px;right:12px;z-index:9000;display:grid;grid-template-columns:repeat(3,48px);touch-action:none}#pad button{margin:1px;height:46px;font-size:21px;background:#123352dd}
- @media(pointer:coarse){#root button{min-height:42px;min-width:42px}} `;document.head.append(css);
- const line=(txt,tag='p')=>{let el=document.createElement(tag);el.textContent=txt;dlg.append(el);return el};
- function menu(){
- dlg.replaceChildren();button(dlg,'Close ×',()=>dlg.close());line('Player '+id+' · Choose a save','h2');
- for(let i=1;i<=9;i++){const k=key.replace(/-slot\d$/,'')+(i===1?'':'-slot'+i),s=read(k,null);
- if(i<=3||s||i==id||i===4)button(dlg,i+' · '+(s?.playerName||s?.name||'New'),()=>{if(i==id)return dlg.close();let u=new URL(location);u.searchParams.set('slot',i);location.assign(u)})}
- line('Learning report','h2');line('First attempts in Emberdeep or battle answers in Mathimals, recorded on this device since the upgrade.');
- for(const [k,v] of Object.entries(stats.skills).sort((a,b)=>a[1].right/a[1].n-b[1].right/b[1].n))line(k+' · '+v.right+'/'+v.n+' · '+Math.round(100*v.right/v.n)+'%');
- if(window.focusSkill())line('Practise next · '+window.focusSkill());if(!stats.count)line('Answer questions to begin.');
- const due=stats.queue.filter(v=>v.due<=stats.count||Date.now()>=v.time);
- if(due.length)button(dlg,'Review missed questions ('+due.length+')',()=>review(due.slice(0,5)));
- else if(stats.queue.length)line('Review unlocks after a few more questions.');
- if(ember){line('Restore a checkpoint','h2');const history=read(key+'-history',[]);
- if(!history.length)line('Checkpoints appear as you play.');
- for(const h of history)button(dlg,new Date(h.at).toLocaleString()+' · '+h.state.xp+' XP',()=>{if(confirm('Restore this checkpoint and reload?'))window.restoreRun(h.state)})}
- else line('Use Earlier Saves on the title screen to restore progress.');
- }
- function review(list){
- dlg.replaceChildren();button(dlg,'Back',menu);const q=list.shift();if(!q){line('Review complete!','h2');return}
- line(q.text,'h2');let input=document.createElement('input');dlg.append(input);input.focus();
- let check=button(dlg,'Check',()=>{if(!input.value.trim())return;check.remove();input.disabled=true;
- const ok=input.value.trim().toLowerCase()===q.answer.trim().toLowerCase();
- line((ok?'Correct! ':'Answer · '+q.answer+' ')+q.explain);
- q.step=ok?q.step+1:0;q.due=stats.count+[3,12,36][q.step];q.time=Date.now()+[600000,86400000,259200000][q.step];
- if(q.step>=3)stats.queue=stats.queue.filter(v=>v!==q);persist();button(dlg,'Next →',()=>review(list))});
- input.onkeydown=e=>{if(e.key==='Enter')check.click()}
- }
- window.addEventListener('keydown',e=>{if(dlg.open)e.stopPropagation()},true);
- const launch=button(dock,'Player '+id+' · Progress',()=>{dlg.showModal();menu()});
- let pad=document.createElement('div');pad.id='pad';document.body.append(pad);
- if(!ember)for(const [key,icon,col,row] of [['ArrowUp','▲',2,1],['ArrowLeft','◀',1,2],['ArrowDown','▼',2,2],['ArrowRight','▶',3,2]]){
- let timer;const move=()=>window.dispatchEvent(new KeyboardEvent('keydown',{key,code:key,bubbles:true}));
- const b=button(pad,icon,()=>{});b.style.gridArea=row+' / '+col;b.ariaLabel=key;
- b.onpointerdown=e=>{e.preventDefault();b.setPointerCapture(e.pointerId);clearInterval(timer);move();timer=setInterval(()=>{if(!b.offsetWidth||dlg.open)clearInterval(timer);else move()},190)};
- b.onpointerup=b.onpointercancel=b.onlostpointercapture=()=>clearInterval(timer);window.addEventListener('blur',()=>clearInterval(timer))}
- let start=Date.now();
- setInterval(()=>{
- const home=ember?!document.querySelector('#welcome').classList.contains('hidden'):window.gameScreen==='title';
- const world=!ember&&window.gameScreen==='world';
- dock.style.display=home||world?'block':'none';
- pad.style.display=world&&matchMedia('(pointer:coarse)').matches?'grid':'none';
- if(Date.now()-start>1200000)launch.textContent='20 min · Take a break';
- },180);
+/* ---------------- Progress, review and touch controls ----------------
+   Kept on this device, one record per player slot. */
+if (typeof window !== "undefined") (() => {
+  const SAFE = (k, f) => { try { return JSON.parse(localStorage.getItem(k)) ?? f; } catch (e) { return f; } };
+  const id = SAVE_SLOT.slice(5) || "1", BASE = "mathimal-quest-autosave", slotKey = (i) => BASE + (i === 1 ? "" : "-slot" + i);
+  const logKey = AUTOSAVE_KEY + "-practice1";
+  const raw = SAFE(logKey, null) || {};
+  const stats = { skills: raw.skills && typeof raw.skills === "object" ? raw.skills : {}, count: Number(raw.count) || 0, queue: [] };
+  // v5.4 stored picture and multiple-choice questions without the picture or the choices: those can't be answered, so drop them
+  stats.queue = (Array.isArray(raw.queue) ? raw.queue : []).filter((q) => q && q.text && (q.choices || /^-?\d+$/.test(String(q.answer))) && (!/clock|bar is/i.test(q.text) || q.clock || q.bar));
+  const persist = () => { try { localStorage.setItem(logKey, JSON.stringify(stats)); } catch (e) { /* practice is a bonus */ } };
+  const lately = (v) => (v.last && v.last.length >= 4 ? [...v.last].filter((c) => c === "1").length / v.last.length : v.right / v.n);
+  /* Shaky skills, weakest first. Judged on the last 10 answers, so a skill leaves the list once it's fixed. */
+  window.weakSkills = () => Object.entries(stats.skills).filter(([k, v]) => k !== "gk" && k !== "voyage" && v.n >= 4 && lately(v) < 0.75).sort((a, b) => lately(a[1]) - lately(b[1])).map(([k]) => k);
+  const keyOf = (q) => JSON.stringify([q.text, q.clock || 0, q.bar || 0, String(q.answer)]);
+  window.noteResult = (q, ok) => {
+    try {
+      const a = (stats.skills[skillOf(q)] ??= { n: 0, right: 0 });
+      a.n++; if (ok) a.right++;
+      a.last = ((a.last || "") + (ok ? "1" : "0")).slice(-10);
+      stats.count++;
+      if (!ok && q.text) {
+        const card = { text: q.whole || q.text, answer: q.answer, op: q.op, table: q.table || null, due: stats.count + 3, time: Date.now() + 600000, step: 0 };
+        ["choices", "clock", "bar"].forEach((k) => { if (q[k]) card[k] = q[k]; });
+        stats.queue = [...stats.queue.filter((v) => keyOf(v) !== keyOf(card)), card].slice(-40);
+      }
+      persist();
+    } catch (e) { /* never interrupt a battle */ }
+  };
+
+  const el = (tag, txt, host) => { const e = document.createElement(tag); if (txt) e.textContent = txt; if (host) host.append(e); return e; };
+  const button = (host, label, fn) => { const b = el("button", label, host); b.onclick = fn; return b; };
+  const dlg = el("dialog", "", document.body); dlg.id = "journey";
+  const dock = el("div", "", document.body); dock.id = "dock";
+  const css = el("style", `
+ #dock{position:fixed;bottom:5px;left:5px;z-index:99999}#journey{margin:auto;background:#10243b;color:#ecf7ff;font:16px/1.5 system-ui;padding:20px;border:1px solid #5885a6;border-radius:18px;max-height:85dvh;width:min(94vw,500px);overflow:auto;box-sizing:border-box;touch-action:pan-y}#journey::backdrop{background:#060e20cc}
+ #dock button,#journey>button,#pad button{font:bold 14px system-ui;background:#184668;color:white;border:1px solid #719db2;border-radius:12px;padding:9px;margin:3px;min-height:40px;touch-action:manipulation;cursor:pointer}
+ #journey h2{color:#8de6cd;font-size:20px;margin:12px 0}#journey input{color:#12243a;background:white;user-select:text}#journey .row{display:flex;justify-content:space-between;padding:4px 0;border-bottom:1px solid #2b4b66}
+ #pad{position:fixed;bottom:12px;right:12px;z-index:9000;display:grid;grid-template-columns:repeat(3,48px);touch-action:none}#pad button{margin:1px;height:46px;font-size:21px;background:#123352dd}#pad button:active{background:#126a64}
+ @media(pointer:coarse){#root button{min-height:42px;min-width:42px}}`); document.head.append(css);
+  let root = null;
+  const clear = () => { if (root) { root.unmount(); root = null; } dlg.replaceChildren(); };
+  function menu() {
+    clear();
+    button(dlg, "Close ×", () => dlg.close());
+    el("h2", "Player " + id + " · Choose a save", dlg);
+    for (let i = 1; i <= 9; i++) {
+      const s = SAFE(slotKey(i), null);
+      if (i <= 4 || s || String(i) === id) button(dlg, i + " · " + ((s && s.playerName) || "New"), () => { if (String(i) === id) { dlg.close(); return; } const u = new URL(location.href); u.searchParams.set("slot", i); location.assign(u); });
+    }
+    el("h2", "Learning report", dlg);
+    el("p", "First-try answers, kept on this device.", dlg);
+    const weak = window.weakSkills(), name = (k) => OP_LABELS[k] || k;
+    Object.entries(stats.skills).sort((a, b) => lately(a[1]) - lately(b[1])).forEach(([k, v]) => { const r = el("div", "", dlg); r.className = "row"; el("span", name(k), r); el("span", `${v.right}/${v.n} · lately ${Math.round(100 * lately(v))}%`, r); });
+    if (weak.length) el("p", "Getting extra practice: " + weak.slice(0, 3).map(name).join(", "), dlg);
+    else el("p", stats.count ? "Nothing shaky right now." : "Answer questions to begin.", dlg);
+    const due = stats.queue.filter((v) => v.due <= stats.count || Date.now() >= v.time);
+    if (due.length) button(dlg, "Review missed questions (" + due.length + ")", () => review(due.slice(0, 5)));
+    else if (stats.queue.length) el("p", "Review unlocks after a few more questions.", dlg);
+    el("p", "Use Earlier Saves on the title screen to restore progress.", dlg);
+  }
+  function review(list) {
+    clear();
+    button(dlg, "Back", menu);
+    const q = list.shift();
+    if (!q) { el("h2", "Review complete!", dlg); return; }
+    root = createRoot(el("div", "", dlg));
+    root.render(<ReviewCard q={q} onDone={(ok, next) => {
+      if (next) { setTimeout(() => review(list), 0); return; }
+      q.step = ok ? (q.step || 0) + 1 : 0;
+      if (q.step >= 3) stats.queue = stats.queue.filter((v) => v !== q);
+      else { q.due = stats.count + [3, 12, 36][q.step]; q.time = Date.now() + [600000, 86400000, 259200000][q.step]; }
+      persist();
+    }} />);
+  }
+  // Typing in the panel must never move the player underneath it, but the panel's own boxes still get their keys
+  dlg.addEventListener("keydown", (e) => e.stopPropagation());
+  window.addEventListener("keydown", (e) => { if (dlg.open && !dlg.contains(e.target)) e.stopPropagation(); }, true);
+  dlg.addEventListener("close", clear);
+  const launch = button(dock, "Player " + id + " · Progress", () => { dlg.showModal(); menu(); });
+
+  const pad = el("div", "", document.body); pad.id = "pad";
+  for (const [key, icon, col, row] of [["ArrowUp", "▲", 2, 1], ["ArrowLeft", "◀", 1, 2], ["ArrowDown", "▼", 2, 2], ["ArrowRight", "▶", 3, 2]]) {
+    let timer;
+    const move = () => window.dispatchEvent(new KeyboardEvent("keydown", { key, code: key, bubbles: true }));
+    const b = button(pad, icon, () => {}); b.style.gridArea = row + " / " + col; b.setAttribute("aria-label", key);
+    b.onpointerdown = (e) => { e.preventDefault(); b.setPointerCapture(e.pointerId); clearInterval(timer); move(); timer = setInterval(() => { if (!b.offsetWidth || dlg.open) clearInterval(timer); else move(); }, 190); };
+    b.onpointerup = b.onpointercancel = b.onlostpointercapture = () => clearInterval(timer);
+    window.addEventListener("blur", () => clearInterval(timer));
+  }
+  const start = Date.now();
+  setInterval(() => {
+    const world = window.gameScreen === "world";
+    dock.style.display = world || window.gameScreen === "title" ? "block" : "none";
+    pad.style.display = world && matchMedia("(pointer:coarse)").matches ? "grid" : "none";
+    if (Date.now() - start > 1200000) launch.textContent = "20 min · Take a break";
+  }, 180);
 })();

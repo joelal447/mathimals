@@ -2,7 +2,7 @@
 
 **A 3D voxel creature-collecting adventure where every move is powered by a question. Play solo, or link two laptops and play together.**
 
-Explore three regions, catch 16 original creatures called *Mathimals*, beat gym leaders and the Elite Four, and become Grand Champion. Answering correctly makes your Mathimals attack, catch and grow. Kids get adaptive maths; grown-ups can switch to general-knowledge quiz questions instead. That way a parent and child can play in the same world at the same time, each at their own level.
+Explore four regions, catch 20 original creatures called *Mathimals*, beat gym leaders and the Elite Four, and become Grand Champion. Answering correctly makes your Mathimals attack, catch and grow. Kids get adaptive maths; grown-ups can switch to general-knowledge quiz questions instead. That way a parent and child can play in the same world at the same time, each at their own level.
 
 The game is one HTML file. Solo play works offline with nothing to install.
 
@@ -28,11 +28,11 @@ The game is one HTML file. Solo play works offline with nothing to install.
 
 Then press **PRESS START**, type your name, choose **🔢 Maths** or **🧠 General Knowledge**, and pick a partner.
 
-It's designed for a **laptop or desktop with a keyboard**. Phones and tablets aren't supported.
+It works on **laptops with a keyboard** and on **tablets**, where on-screen arrows appear. Phones are too small.
 
 > **Tip:** If the 3D view is slow on an older computer, press **3D** on the in-game HUD to switch to the 2D view.
 
-A printable **[Field Guide & Trainer's Manual](docs/Mathimal-Quest-Field-Guide.pdf)** (14 A4 pages) covers every Mathimal, gym, item, medal and how to play together.
+A printable **[Field Guide & Trainer's Manual](docs/Mathimal-Quest-Field-Guide.pdf)** (14 A4 pages) covers the original Mathimals, gyms, items, medals and how to play together. It was written for v5.0, so print the 2-page **[v5.5 update](docs/Field-Guide-Update-v5.5.pdf)** with it.
 
 ---
 
@@ -56,10 +56,10 @@ Two laptops share one world. Each player keeps their own adventure, team and sav
 | **🎁 Gifts** | Send coins, potions or balls from your own bag. |
 | **🔁 Trading** | Swap one Mathimal each; both players press ACCEPT. **Trade Evolution:** a Mathimal that hasn't evolved yet evolves the moment it arrives. |
 | **⚔ Team battle** | One tough wild Mathimal with one shared HP bar. |
-| **👹 Raid boss** | A giant boss, a 3-minute clock, and the boss joins both teams if you win. |
+| **👹 Raid boss** | A giant boss with one shared HP bar, and no clock. The boss joins both teams if you win. |
 | **🏛 Twin Vault** | A puzzle dungeon that can only be solved by two trainers working together. Enter through the purple gate in the Meadow. |
-| **🤺 Duel** | Battle each other, three Mathimals each. You both answer your own kind of question at the same time, and the faster correct answer strikes first. |
-| **🤝 Team-Up** | When both players answer correctly within 3 seconds of each other, they land a bonus hit worth half of both attacks. |
+| **🤺 Duel** | Battle each other, three Mathimals each. You both answer your own kind of question and take as long as you like. Quick moves strike before Power moves. |
+| **🤝 Team-Up** | Each time both players have landed a hit, they make a bonus attack worth 30% of the two together. It doesn't matter who was first. |
 
 **The Twin Vault.** Walk onto the purple gate in the Meadow (left of the main path) while linked, and invite your partner. You're both taken inside. There are no wild battles in the vault, and the code and colour pattern are different every run.
 
@@ -70,9 +70,9 @@ Two laptops share one world. Each player keeps their own adventure, team and sav
 | 3 · Seer's Eye | Whoever stands on the Seer's Eye sees a five-colour pattern and calls it out. The other player steps on the colour tiles in that order. A wrong tile starts the pattern again. |
 | 4 · Twin Lock | Each stand on a pedestal and answer three of your own questions (maths or general knowledge) to charge the lock. |
 
-Behind the last door is a treasure chest: 150 coins and a Mystery Egg each (a Mega Ball if you already carry three eggs). The run is timed, and your number of solves and best time are on the Trainer Card. Two medals: Vault Breakers and Vault Masters. Leave at any time by a green EXIT tile. A banner at the bottom of the screen always says what the current room needs.
+Behind the last door is a treasure chest: 150 coins and a Mystery Egg each (a Mega Ball if you already carry three eggs). Your number of solves is on the Trainer Card. There's no clock. Two medals: Vault Breakers and Vault Masters. Leave at any time by a green EXIT tile. A banner at the bottom of the screen always says what the current room needs.
 
-**Duels.** Press **🤺 DUEL** in the partner panel, pick up to three Mathimals in battle order, and send the challenge. The other player picks their team and accepts. Each round you both choose Quick or Power and answer at the same time. A wrong answer misses. If both are right, the faster answer (as a share of that question's time limit) hits first, and a Mathimal that faints first doesn't get to attack. First to knock out the other team wins.
+**Duels.** Press **🤺 DUEL** in the partner panel, pick up to three Mathimals in battle order, and send the challenge. The other player picks their team and accepts. Each round you both choose Quick or Power and answer at the same time. A wrong answer misses. A Quick move hits before a Power move; if you both picked the same kind, you take turns going first. So going first is a choice, not a race, and a Mathimal that faints first doesn't get to attack. First to knock out the other team wins.
 
 - **Fair by design.** Every duelling Mathimal fights as a Lv20 copy with stats set by its species, so the result depends on answers and team choice, not on who has played more. Your real team is never hurt and nothing is used up.
 - **Head start.** The challenger can give either player +10%, +20% or +30% damage.
@@ -94,21 +94,27 @@ In a team battle or raid, each player answers their own kind of question on thei
 ## ✨ Features
 
 **Adventure**
-- Three regions: the **Meadow**, the **Ember Caves** and the **Frozen Peaks**. Each one unlocks through progress.
+- Four regions: the **Meadow**, the **Ember Caves**, the **Frozen Peaks** and the **Tideglass Isles**. Each one unlocks through progress.
+- **Tideglass Harbour:** design six buildings in three stages each. Every stage is a real design problem (area, perimeter, measuring height, a budget, fractions, area with a hole), with free, unlimited tests. The harbour grows as you build, and the jetty and pool keep the shape you chose.
+- **Waka Star Voyage:** steer a waka across a chart using coordinates, compass directions, turns, scale and halfway points, with te reo Māori numbers and directions. Light Matariki, Puanga, Takurua, Autahi and Rehua.
+- **Reefwarden** can be challenged by one player (all five stars and the Lighthouse) or by two (stand on both beacons).
 - **The Twin Vault**, a puzzle dungeon for two linked players.
 - Day and night cycle, with different Mathimals out at night.
 - Gym leaders, a recurring **rival**, the **Elite Four** gauntlet and **Grandmaster Aria**.
 - **Trainer Tower**, an endless climb with escalating floors.
-- **Aurion**, a legendary that appears only once every regular species has been caught.
+- **Aurion**, a legendary that appears only once the original 14 regular species have been caught.
 
 **Collecting**
-- 16 original Mathimals with evolutions at level 8 (or by trading), plus shiny variants.
+- 20 original Mathimals with evolutions at level 8 (or by trading), plus shiny variants.
 - Common, uncommon and rare spawns.
 - A team of 4 plus a Box.
-- Seven ball types: Math, Great, Dusk, Net, Timer, Heal and Mega.
+- Seven ball types: Math, Great, Dusk, Net, Patience, Heal and Mega.
 
 **Two question modes**
-- **🔢 Maths: adaptive difficulty ("Maths Power" 1–10).** It covers addition, subtraction, times tables, division, missing numbers and word problems. It rises only on answers that are both correct and quick, so it tracks fluency rather than lucky guesses.
+- **🔢 Maths: adaptive difficulty ("Maths Power" 1–10).** It covers addition, subtraction, times tables, division, missing numbers and word problems. It goes up after 5 first-try answers in a row and eases down after 2 misses. Speed never matters, and no question has a timer.
+- **💡 Show Me:** a miss opens a picture (an array, number line, bar model, clock or place-value table) and a second try at the same question. Getting it saves the attack at slightly lower power.
+- **🧠 Strategy moves:** choose how to crack a sum (for 7 × 8: double 7 × 4, or 7 × 7 and one more 7). Two of the three choices work and one is a tempting mistake, which the game explains. Strategy moves hit hardest.
+- **Extra practice:** about one question in three comes from skills that have been shaky over the last 10 answers. **Player · Progress** shows the learning report and brings missed questions back for review, with their pictures.
 - **🧠 General Knowledge: 262 quiz questions** in three tiers. Topics are Aotearoa New Zealand, te reo Māori, geography, science, space, history, sport, arts and books, music, nature, food, technology, numbers and the human body. "Brain Power" rises as you get them right. Questions are dealt from a shuffled deck, so you don't see repeats until you've been through the tier.
 - You can switch modes or rename yourself at any time on the Trainer Card (**I**).
 - **Four Topic Gyms**, each with three levels that step up with practice:
@@ -121,11 +127,11 @@ In a team battle or raid, each player answers their own kind of question on thei
   | 🔢 Number Vault | Place value and patterns | Digit values, rounding, number sequences |
 
 - **Times-table stars** for mastering each table from 2 to 12.
-- A **training report** showing accuracy and speed by question type.
+- A **training report** showing accuracy by question type.
 
 **Rewards**
-- **39 medals** that pay in-game coins.
-- **Combo** meter and speed bonus.
+- **45 medals** that pay in-game coins.
+- **Combo** meter for answers in a row.
 - Shop, **mining and crafting** (wood, ore and crystal), Mystery Eggs, outfits and riding Mathimals.
 - **Parent reward codes** that can be redeemed in-game for real-life wins. Only salted hashes are stored, so the codes can't be read from the source.
 
@@ -139,7 +145,7 @@ In a team battle or raid, each player answers their own kind of question on thei
 
 | In the world | | In a battle | |
 |---|---|---|---|
-| `W A S D` / arrows | Walk | `F` then `F` | Fight with a Quick attack (`1` Quick, `2` Power) |
+| `W A S D` / arrows | Walk | `F` then `F` | Fight with a Quick attack (`1` Quick, `2` Power, `3` Strategy) |
 | `C` | Mathi-Dex | `C` then `C` | Catch with a Math Ball (`1`–`7` picks a ball) |
 | `B` | Box | `B` | Bag |
 | `T` | Times-table stars | `S` | Switch Mathimal (`1`–`4`) |
@@ -164,7 +170,7 @@ In a team battle or raid, each player answers their own kind of question on thei
 - **One adventure, one tab.** If the same adventure is opened in a second tab or window, the first one saves and pauses, so the two can never overwrite each other. To keep a second, separate adventure on the same computer, add `?slot=2` to the address.
 - If the browser blocks storage (for example, in a private window), a red warning appears so progress isn't lost silently.
 
-Updating to a new version is safe. Older saves and save codes (v7 and v8) still load. They start as a maths player called "TRAINER", and you can rename them on the Trainer Card.
+Updating to a new version is safe. Older saves and save codes (v7 to v10) still load. They start as a maths player called "TRAINER", and you can rename them on the Trainer Card.
 
 > The offline file and the GitHub Pages site are different web addresses, so the browser keeps a separate auto-save for each. To move a game between them, use a save code.
 
@@ -202,6 +208,9 @@ npm run build        # writes dist/mathimal-quest.html and index.html
 ├── src/
 │   ├── mathimal-quest.jsx   # the game: data, question generators, React UI, Three.js renderer
 │   ├── gk.js                # general-knowledge question bank (grown-up mode)
+│   ├── learn.jsx            # Show Me pictures, strategy moves, review cards
+│   ├── harbour.jsx          # harbour design problems
+│   ├── voyage.jsx           # star voyage chart and legs
 │   ├── net.js               # two-player link: PeerJS (WebRTC) + same-browser test mode
 │   └── entry.jsx            # mounts <App />
 ├── dist/
@@ -217,7 +226,7 @@ npm run build        # writes dist/mathimal-quest.html and index.html
 
 - **Rendering.** Creatures are 12×12 pixel sprites, extruded into voxel models at runtime and batched with `InstancedMesh`. The renderer adapts its quality to the computer's frame rate. It needs WebGL 2. On computers without it, or if the 3D renderer fails to start, the game switches itself to a 2D tile view and says so.
 - **Questions** come from pure generator functions. Maths difficulty depends on Maths Power and, for topic gyms, on how many questions of that topic have been answered correctly. General-knowledge questions come from a tiered bank with balanced option lengths, and the correct answer's position is shuffled.
-- **Saves** go through a single `validateState()` before they're applied, whichever path they come from: auto-save, save code or restore. Save codes are versioned (current format v9, with v7 and v8 still accepted) and protected by an FNV-1a checksum.
+- **Saves** go through a single `validateState()` before they're applied, whichever path they come from: auto-save, save code or restore. Save codes are versioned (current format v11, with v7 to v10 still accepted) and protected by an FNV-1a checksum.
 - **Networking.** Every incoming message is validated and clamped before it touches game state. The two laptops exchange a version handshake first. Trades, gifts and co-op battles stay switched off unless both run the same protocol.
 - **Trades and gifts are transactions.** Each one has an ID and is recorded in the sender's save until the other laptop confirms it. A laptop confirms only after the change is safely saved, and IDs it has already applied are remembered. A message lost to a dropped link is resent (every few seconds while linked, and on the next link-up), and a repeat is never applied twice. A trade is decided by the host, and a Mathimal in an unfinished trade is locked. Co-op hits carry attack numbers, so a repeated hit counts once.
 - **Limits** for coins (999,999), items (999 each) and resources are shared by gameplay, saves and save codes, so nothing earned is trimmed on reload.
@@ -241,6 +250,7 @@ Before each release the game was checked with:
 - real-browser keyboard tests in headless Chromium
 - **two-player tests:** two real Chromium pages linked over WebRTC through a local PeerServer, checking linking, movement, emotes, teleporting, gifts, trades with trade evolution, leaving and rejoining, team battles with shared HP, Team-Ups, and raids where one player leaves
 - **failure-injection tests:** messages deliberately dropped at each stage of a trade and gift (commit lost, confirmation lost, host tab closed mid-trade), repeated deliveries, instant double clicks, version mismatches, repeated co-op hits, two tabs on one adventure, closing a tab straight after a change, and computers without WebGL 2
+- **v5.5:** 40,000 maths questions, each checked for a matching Show Me picture; 10,000 strategy questions with every step recalculated; 7,200 harbour designs solved by brute force; 31,500 voyage legs; a full play-through of the harbour, voyages and Reefwarden; duels and raids with long pauses; and touch play at three tablet sizes
 - 36,000+ generated topic questions, each re-checked against an independent answer calculator
 
 ---
@@ -249,6 +259,8 @@ Before each release the game was checked with:
 
 | Version | Highlights |
 |---|---|
+| **v5.5** | **No timers or speed rewards anywhere.** Show Me rescues, strategy moves, Tideglass Harbour, Waka Star Voyage, and a solo route to Reefwarden. Isles battles have their own scenery. Fixed: review cards lost their clocks, bars and choices; Enter didn't submit a review answer; extra practice stopped when the weakest skill was a locked topic. The Timer Ball is now the Patience Ball, and Lightning Brain is now Deep Thinker. Four new medals; save code v11. Network protocol 6: both laptops need v5.5 to play together |
+| **v5.4** | **Tideglass Isles:** three new species, the Reefwarden raid, touch controls, player slots, a learning report, the Nursery egg, and saves that remember where you were. Save code v10; network protocol 5 |
 | **v5.3** | **The Twin Vault:** a two-player puzzle dungeon with four co-operative rooms (twin plates, clue stone and keypad, colour pattern, twin lock), a fresh code and pattern every run, treasure, a run timer with best time, and two new medals. Network protocol 4: both laptops need v5.3 to trade, gift, battle or enter the vault together |
 | **v5.2** | **Duels:** challenge your partner to a three-a-side battle with level-matched teams, simultaneous questions, first strike for the faster correct answer, optional head start, prizes for both players, a duel scoreboard on the Trainer Card and two new medals. Network protocol 3: both laptops need v5.2 to trade, gift or battle together |
 | **v5.1** | Fixes from an independent stress test: trades and gifts survive dropped links (IDs, confirmations, automatic resend, no double-applying); version handshake fixed and enforced; co-op hits can't count twice; Lucky Egg used up by co-op wins; one shared set of coin/item limits; corrupt creature IDs can't stall loading; WebGL 2 check with automatic 2D fallback; one-tab-per-adventure protection; instant saves, save-on-close and a rolling save history; names keep macrons and accents (Ā, Ē, É) |
