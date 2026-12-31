@@ -32,7 +32,9 @@ It works on **laptops with a keyboard** and on **tablets**, where on-screen arro
 
 > **Tip:** If the 3D view is slow on an older computer, press **3D** on the in-game HUD to switch to the 2D view.
 
-A printable **[Field Guide & Trainer's Manual](docs/Mathimal-Quest-Field-Guide.pdf)** (14 A4 pages) covers the original Mathimals, gyms, items, medals and how to play together. It was written for v5.0, so print the 2-page **[v5.5 update](docs/Field-Guide-Update-v5.5.pdf)** with it.
+A printable **Trainer's Manual** for v5.6 (48 A5 pages) covers every Mathimal, the maps, gyms, recipes, the harbour, voyages, the Workshop, playing together and all 48 medals, with puzzles and answers.
+- **[Fold-and-staple booklet](docs/Mathimal-Quest-Manual-Booklet-A4.pdf):** 12 sheets of A4. Print landscape, double-sided, flipped on the short edge, at 100%, with the printer's own booklet setting off.
+- **[A5 pages in reading order](docs/Mathimal-Quest-Manual-A5.pdf):** for reading on screen, or for a printer with its own booklet mode.
 
 ---
 
@@ -218,7 +220,8 @@ npm run build        # writes dist/mathimal-quest.html and index.html
 ├── dist/
 │   └── mathimal-quest.html  # the playable single-file build (for offline use)
 ├── docs/
-│   ├── Mathimal-Quest-Field-Guide.pdf
+│   ├── Mathimal-Quest-Manual-A5.pdf
+│   ├── Mathimal-Quest-Manual-Booklet-A4.pdf
 │   └── screenshots/
 ├── build.mjs
 └── package.json
