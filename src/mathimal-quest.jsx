@@ -504,7 +504,7 @@ const nextBattleId = () => battleSeq++;
 
 /* ---------------- Version & persistence ---------------- */
 
-const GAME_VERSION = "v5.5";
+const GAME_VERSION = "v5.5.1";
 
 /* Player profile: the name shown in the game, and which questions battles ask.
    "maths" = adaptive maths (the original game); "gk" = grown-up general knowledge. */
@@ -1755,7 +1755,7 @@ function StatCard({ mon }) {
 }
 
 export function PixelButton({ children, onClick, color = "#fffbe6", disabled, small, hotkey }) {
-  const keyLabel = hotkey ? (hotkey.split(" ")[0] === "escape" ? "Esc" : hotkey.split(" ")[0].toUpperCase()) : null;
+  const keyLabel = hotkey ? (hotkey.split(" ")[0] === "escape" ? "Esc" : hotkey.split(" ")[0] === "enter" ? "↵" : hotkey.split(" ")[0].toUpperCase()) : null;
   return (
     <button
       data-hotkey={hotkey || undefined}
@@ -1837,6 +1837,20 @@ function MonSprite({ mon, size, flip, animStyle }) {
   );
 }
 
+/* ---------------- Quiz answers (v5.5.1) ----------------
+   After a missed general-knowledge question the right answer stays up until the player
+   presses CONTINUE. There is no countdown: everyone reads at their own pace. */
+function AnswerCard({ q, picked, onNext, next = "CONTINUE" }) {
+  return (
+    <div data-testid="answer-card" style={{ textAlign: "center" }}>
+      <div style={{ font: "600 14px/1.3 system-ui, sans-serif", color: "#374151" }}>{q.text}</div>
+      <div style={{ font: "800 20px/1.25 system-ui, sans-serif", color: "#15803d", margin: "6px 0 3px" }}>✔ {q.answer}</div>
+      <div style={{ font: "500 13px/1.3 system-ui, sans-serif", color: "#6b7280", marginBottom: 7 }}>You picked: {picked}</div>
+      <div style={{ display: "inline-block" }}><PixelButton small hotkey="enter" color="#86efac" onClick={onNext}>{next}</PixelButton></div>
+    </div>
+  );
+}
+
 /* ---------------- Battle screen ---------------- */
 const ASKING = ["question", "showme", "stratstep"]; // phases with an answer box
 
@@ -1852,6 +1866,9 @@ function Battle({ team, setTeam, enemyQueue, kind, trainerName, skill, setSkill,
   const [pendingMove, setPendingMove] = useState(null);
   const [input, setInput] = useState("");
   const [rescue, setRescue] = useState(null); // set while Show Me is helping: { wrong }
+  const [reveal, setReveal] = useState(null); // missed quiz question: { q, picked, after }
+  const revealRef = useRef(null);
+  revealRef.current = reveal;
   const [strat, setStrat] = useState(null); // strategy move: { q, pick, step, first, note }
   const [enemyHurt, setEnemyHurt] = useState(false);
   const [playerHurt, setPlayerHurt] = useState(false);
@@ -1915,6 +1932,7 @@ function Battle({ team, setTeam, enemyQueue, kind, trainerName, skill, setSkill,
     if (coopHp.hp <= 0 && !coopDoneRef.current) {
       coopDoneRef.current = true;
       answeredRef.current = true;
+      if (revealRef.current) return; // still reading a quiz answer: CONTINUE ends the battle
       setPhase("resolve");
       later(() => enemyDefeated(), 1100);
     }
@@ -2130,6 +2148,17 @@ function Battle({ team, setTeam, enemyQueue, kind, trainerName, skill, setSkill,
     enemyAttack(1300);
   }
 
+  // Hold everything on the right answer until CONTINUE is pressed, then carry on with the turn
+  function showAnswer(picked, after) {
+    setReveal({ q: question, picked, after });
+    setPhase("answer");
+  }
+  function closeAnswer() {
+    if (phase !== "answer" || !reveal) return;
+    setMsg(reveal.after); setReveal(null); setPhase("resolve");
+    if (coopDoneRef.current) later(() => enemyDefeated(), 600); // partner won it while we were reading
+    else enemyAttack(1000);
+  }
   function handleAnswer(val) {
     if (pausedRef.current || answeredRef.current) return; // paused, or this question is already answered
     const me = teamRef.current[activeIdxRef.current];
@@ -2198,6 +2227,7 @@ function Battle({ team, setTeam, enemyQueue, kind, trainerName, skill, setSkill,
         }, 1600);
       } else {
         play("wrong");
+        if (question.op === "gk") { showAnswer(val, "The ball missed!"); return; }
         setMsg(`Not quite — it was ${question.answer}. The ball missed!`);
         enemyAttack(1700);
       }
@@ -2246,6 +2276,7 @@ function Battle({ team, setTeam, enemyQueue, kind, trainerName, skill, setSkill,
       }, 1500);
     } else {
       play("wrong");
+      if (question.op === "gk") { showAnswer(val, `${displayName(active)}'s attack missed!`); return; }
       setMsg(
         `Not quite — the answer was ${question.answer}.` +
         ` ${displayName(active)}'s attack missed!` +
@@ -2445,6 +2476,8 @@ function Battle({ team, setTeam, enemyQueue, kind, trainerName, skill, setSkill,
           background: "#fffbe6", border: "3px solid #0f172a", borderRadius: 10, height: "100%",
           padding: 13, boxSizing: "border-box",
         }}>
+          {phase === "answer" && reveal && <AnswerCard q={reveal.q} picked={reveal.picked} onNext={closeAnswer} />}
+
           {(phase === "intro" || phase === "resolve") && (
             <div style={{ fontSize: 10.5, lineHeight: 1.9, color: "#1f2937" }}>{msg || "..."}</div>
           )}
@@ -2723,6 +2756,7 @@ function Duel({ cfg, send, msgRef, connected, partnerName, qmode, skill, gkCorre
   const [move, setMove] = useState(null);
   const [input, setInput] = useState("");
   const [rescue, setRescue] = useState(null); // Show Me, as in ordinary battles
+  const [reveal, setReveal] = useState(null); // missed quiz question, held until CONTINUE
   const quitBack = useRef("moves");
   const [combo, setCombo] = useState(0);
   const [enemyHurt, setEnemyHurt] = useState(false);
@@ -2816,6 +2850,17 @@ function Duel({ cfg, send, msgRef, connected, partnerName, qmode, skill, gkCorre
     const ans = { ok: correct, pw: move && move.power > 1.2 ? 2 : 1, rs: correct && !!rescue, cb: st.combo };
     play(correct ? "correct" : "wrong");
     setMsg(correct ? (rescue ? "💡 Saved it! Your attack is ready…" : "✔ Correct! Your attack is ready…") : `✖ Not quite — the answer was ${question.answer}.`);
+    if (!correct && question.op === "gk") { setReveal({ q: question, picked: val, ans }); setPhase("answer"); return; }
+    commitAnswer(ans);
+  }
+  function closeAnswer() {
+    if (phase !== "answer" || !reveal || st.done) return;
+    const { ans } = reveal;
+    setReveal(null); setMsg("✖ Your attack will miss this time.");
+    commitAnswer(ans);
+  }
+  // Tell the other laptop (or work the round out here, if this is the host)
+  function commitAnswer(ans) {
     setPhase("waiting");
     send({ t: "duelRdy", id: cfg.id, r: st.round });
     if (isHost) { st.ans.h = ans; hostResolve(); }
@@ -2979,7 +3024,7 @@ function Duel({ cfg, send, msgRef, connected, partnerName, qmode, skill, gkCorre
   const asking = (phase === "question" || phase === "showme") && question;
   const pips = (t) => t.map((m) => (m.hp > 0 ? "●" : "○")).join("");
   const light = isNight || use3D;
-  const partnerAnswered = rdyRound >= round && (phase === "moves" || ASKING.includes(phase) || phase === "quit");
+  const partnerAnswered = rdyRound >= round && (phase === "moves" || ASKING.includes(phase) || phase === "answer" || phase === "quit");
   const boostMine = (cfg.hc > 0) !== isHost; // who the handicap helps
   const comboMult = 1 + Math.min(Math.max(0, combo - 1), 5) * 0.1;
 
@@ -3099,6 +3144,8 @@ function Duel({ cfg, send, msgRef, connected, partnerName, qmode, skill, gkCorre
           background: "#fffbe6", border: "3px solid #0f172a", borderRadius: 10, height: "100%",
           padding: 13, boxSizing: "border-box",
         }}>
+          {phase === "answer" && reveal && <AnswerCard q={reveal.q} picked={reveal.picked} onNext={closeAnswer} />}
+
           {(phase === "intro" || phase === "resolve") && (
             <div data-testid="duel-msg" style={{ fontSize: 10.5, lineHeight: 1.9, color: "#1f2937" }}>{msg || "..."}</div>
           )}
@@ -4905,9 +4952,10 @@ export default function App() {
     if (dgPad.input === run.code.join("")) { setDgPad(null); dgOpen("d2"); }
     else { play("wrong"); setDgPad({ input: "", msg: "✖ That isn't the code. Check the digits with your partner!" }); }
   }
+  const nextVaultQ = () => setDgLock({ q: dgLockQ(), input: "", msg: null, at: Date.now() });
   function answerVaultLock(val) {
     const lk = dgLock, run = dgLive.current.run;
-    if (!lk || !run) return;
+    if (!lk || !run || lk.picked !== undefined) return;
     const q = lk.q;
     const correct = q.choices ? String(val) === String(q.answer) : Number(val) === q.answer;
     recordStat(q.op, correct, Math.min(25, (Date.now() - lk.at) / 1000));
@@ -4921,6 +4969,7 @@ export default function App() {
       setDgLock(n >= DG_CHARGES ? null : { q: dgLockQ(), input: "", msg: "✔ Charged! Next one:", at: Date.now() });
     } else {
       play("wrong");
+      if (q.op === "gk") { setDgLock({ ...lk, msg: null, picked: val }); return; }
       setDgLock({ q: dgLockQ(), input: "", msg: `✖ That one was ${q.answer}. Try this one:`, at: Date.now() });
     }
   }
@@ -4964,7 +5013,9 @@ export default function App() {
   // Twin Lock: number keys pick a multiple-choice answer
   useEffect(() => {
     if (!dgLock || !dgLock.q.choices) return undefined;
-    const h = (e) => { const i = Number(e.key) - 1; if (i >= 0 && i < dgLock.q.choices.length) { e.preventDefault(); answerVaultLock(dgLock.q.choices[i]); } };
+    const h = (e) => {
+      if (dgLock.picked !== undefined) { if (e.key === "Enter" && !e.repeat) { e.preventDefault(); nextVaultQ(); } return; }
+      const i = Number(e.key) - 1; if (i >= 0 && i < dgLock.q.choices.length) { e.preventDefault(); answerVaultLock(dgLock.q.choices[i]); } };
     window.addEventListener("keydown", h);
     return () => window.removeEventListener("keydown", h);
   }, [dgLock]); // eslint-disable-line
@@ -6161,6 +6212,7 @@ export default function App() {
                   Your charge: <span style={{ fontSize: 11, letterSpacing: 2 }}>{"●".repeat(dgMyChg) + "○".repeat(DG_CHARGES - dgMyChg)}</span> · {partnerTag}: <span style={{ fontSize: 11, letterSpacing: 2 }}>{"●".repeat(dgTheirChg) + "○".repeat(DG_CHARGES - dgTheirChg)}</span>
                 </div>
                 {dgLock.msg && <div style={{ fontSize: 8, color: dgLock.msg.startsWith("✔") ? "#15803d" : "#b91c1c", lineHeight: 1.8, marginBottom: 8 }}>{dgLock.msg}</div>}
+                {dgLock.picked !== undefined ? <AnswerCard q={q} picked={dgLock.picked} onNext={nextVaultQ} next="NEXT QUESTION" /> : <>
                 <div data-testid="vault-lock-q" style={{ fontSize: wordy ? 10 : 20, lineHeight: wordy ? 1.8 : 1.3, color: "#1f2937", marginBottom: 12 }}>{q.text}{wordy ? "" : " = ?"}</div>
                 {q.choices ? (
                   <div style={{ display: "grid", gap: 8, gridTemplateColumns: "1fr 1fr" }}>
@@ -6184,6 +6236,7 @@ export default function App() {
                     }}>GO!</button>
                   </div>
                 )}
+                </>}
                 <div style={{ marginTop: 14 }}>
                   <PixelButton small color="#e5e7eb" onClick={() => { dgLockOffRef.current = true; setDgLock(null); }}>STEP BACK</PixelButton>
                 </div>

@@ -259,6 +259,7 @@ Before each release the game was checked with:
 
 | Version | Highlights |
 |---|---|
+| **v5.5.1** | After a missed general-knowledge question, the right answer stays on screen until you press CONTINUE (or Enter), in battles, duels and the Twin Vault |
 | **v5.5** | **No timers or speed rewards anywhere.** Show Me rescues, strategy moves, Tideglass Harbour, Waka Star Voyage, and a solo route to Reefwarden. Isles battles have their own scenery. Fixed: review cards lost their clocks, bars and choices; Enter didn't submit a review answer; extra practice stopped when the weakest skill was a locked topic. The Timer Ball is now the Patience Ball, and Lightning Brain is now Deep Thinker. Four new medals; save code v11. Network protocol 6: both laptops need v5.5 to play together |
 | **v5.4** | **Tideglass Isles:** three new species, the Reefwarden raid, touch controls, player slots, a learning report, the Nursery egg, and saves that remember where you were. Save code v10; network protocol 5 |
 | **v5.3** | **The Twin Vault:** a two-player puzzle dungeon with four co-operative rooms (twin plates, clue stone and keypad, colour pattern, twin lock), a fresh code and pattern every run, treasure, a run timer with best time, and two new medals. Network protocol 4: both laptops need v5.3 to trade, gift, battle or enter the vault together |

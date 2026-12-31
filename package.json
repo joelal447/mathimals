@@ -1,6 +1,6 @@
 {
   "name": "mathimal-quest",
-  "version": "5.5.0",
+  "version": "5.5.1",
   "private": true,
   "description": "A 3D voxel creature-collecting adventure where every move is powered by a maths (or quiz) question. Two players can link up and play together.",
   "type": "module",
