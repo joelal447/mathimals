@@ -97,6 +97,7 @@ In a team battle or raid, each player answers their own kind of question on thei
 - Four regions: the **Meadow**, the **Ember Caves**, the **Frozen Peaks** and the **Tideglass Isles**. Each one unlocks through progress.
 - **Tideglass Harbour:** design six buildings in three stages each. Every stage is a real design problem (area, perimeter, measuring height, a budget, fractions, area with a hole), with free, unlimited tests. The harbour grows as you build, and the jetty and pool keep the shape you chose.
 - **Waka Star Voyage:** steer a waka across a chart using coordinates, compass directions, turns, scale and halfway points, with te reo Māori numbers and directions. Light Matariki, Puanga, Takurua, Autahi and Rehua.
+- **Mathimal Workshop** (Meadow, beside the shop): six design slots, a mirror tool, stamps, a turning 3D preview and optional design briefs. Any Mathimal you've caught can be remixed. Health and attack share 42 points, the same as the built-in Mathimals, so no design is overpowered. Drawings and names stay in the player's own saves and are sent only to a linked partner.
 - **Reefwarden** can be challenged by one player (all five stars and the Lighthouse) or by two (stand on both beacons).
 - **The Twin Vault**, a puzzle dungeon for two linked players.
 - Day and night cycle, with different Mathimals out at night.
@@ -130,7 +131,7 @@ In a team battle or raid, each player answers their own kind of question on thei
 - A **training report** showing accuracy by question type.
 
 **Rewards**
-- **45 medals** that pay in-game coins.
+- **48 medals** that pay in-game coins.
 - **Combo** meter for answers in a row.
 - Shop, **mining and crafting** (wood, ore and crystal), Mystery Eggs, outfits and riding Mathimals.
 - **Parent reward codes** that can be redeemed in-game for real-life wins. Only salted hashes are stored, so the codes can't be read from the source.
@@ -170,7 +171,7 @@ In a team battle or raid, each player answers their own kind of question on thei
 - **One adventure, one tab.** If the same adventure is opened in a second tab or window, the first one saves and pauses, so the two can never overwrite each other. To keep a second, separate adventure on the same computer, add `?slot=2` to the address.
 - If the browser blocks storage (for example, in a private window), a red warning appears so progress isn't lost silently.
 
-Updating to a new version is safe. Older saves and save codes (v7 to v10) still load. They start as a maths player called "TRAINER", and you can rename them on the Trainer Card.
+Updating to a new version is safe. Older saves and save codes (v7 to v11) still load. They start as a maths player called "TRAINER", and you can rename them on the Trainer Card.
 
 > The offline file and the GitHub Pages site are different web addresses, so the browser keeps a separate auto-save for each. To move a game between them, use a save code.
 
@@ -211,6 +212,7 @@ npm run build        # writes dist/mathimal-quest.html and index.html
 │   ├── learn.jsx            # Show Me pictures, strategy moves, review cards
 │   ├── harbour.jsx          # harbour design problems
 │   ├── voyage.jsx           # star voyage chart and legs
+│   ├── workshop.jsx         # drawing studio, design data, briefs, printable card
 │   ├── net.js               # two-player link: PeerJS (WebRTC) + same-browser test mode
 │   └── entry.jsx            # mounts <App />
 ├── dist/
@@ -226,7 +228,7 @@ npm run build        # writes dist/mathimal-quest.html and index.html
 
 - **Rendering.** Creatures are 12×12 pixel sprites, extruded into voxel models at runtime and batched with `InstancedMesh`. The renderer adapts its quality to the computer's frame rate. It needs WebGL 2. On computers without it, or if the 3D renderer fails to start, the game switches itself to a 2D tile view and says so.
 - **Questions** come from pure generator functions. Maths difficulty depends on Maths Power and, for topic gyms, on how many questions of that topic have been answered correctly. General-knowledge questions come from a tiered bank with balanced option lengths, and the correct answer's position is shuffled.
-- **Saves** go through a single `validateState()` before they're applied, whichever path they come from: auto-save, save code or restore. Save codes are versioned (current format v11, with v7 to v10 still accepted) and protected by an FNV-1a checksum.
+- **Saves** go through a single `validateState()` before they're applied, whichever path they come from: auto-save, save code or restore. Save codes are versioned (current format v12, with v7 to v11 still accepted) and protected by an FNV-1a checksum.
 - **Networking.** Every incoming message is validated and clamped before it touches game state. The two laptops exchange a version handshake first. Trades, gifts and co-op battles stay switched off unless both run the same protocol.
 - **Trades and gifts are transactions.** Each one has an ID and is recorded in the sender's save until the other laptop confirms it. A laptop confirms only after the change is safely saved, and IDs it has already applied are remembered. A message lost to a dropped link is resent (every few seconds while linked, and on the next link-up), and a repeat is never applied twice. A trade is decided by the host, and a Mathimal in an unfinished trade is locked. Co-op hits carry attack numbers, so a repeated hit counts once.
 - **Limits** for coins (999,999), items (999 each) and resources are shared by gameplay, saves and save codes, so nothing earned is trimmed on reload.
@@ -250,6 +252,7 @@ Before each release the game was checked with:
 - real-browser keyboard tests in headless Chromium
 - **two-player tests:** two real Chromium pages linked over WebRTC through a local PeerServer, checking linking, movement, emotes, teleporting, gifts, trades with trade evolution, leaving and rejoining, team battles with shared HP, Team-Ups, and raids where one player leaves
 - **failure-injection tests:** messages deliberately dropped at each stage of a trade and gift (commit lost, confirmation lost, host tab closed mid-trade), repeated deliveries, instant double clicks, version mismatches, repeated co-op hits, two tabs on one adventure, closing a tab straight after a change, and computers without WebGL 2
+- **v5.6:** 15,000 design briefs, each solved; 300 save codes with six designs each, read back exactly; damaged designs refused; drawing, hatching, evolving, trading and duelling with designs on laptop and tablet sizes
 - **v5.5:** 40,000 maths questions, each checked for a matching Show Me picture; 10,000 strategy questions with every step recalculated; 7,200 harbour designs solved by brute force; 31,500 voyage legs; a full play-through of the harbour, voyages and Reefwarden; duels and raids with long pauses; and touch play at three tablet sizes
 - 36,000+ generated topic questions, each re-checked against an independent answer calculator
 
@@ -259,6 +262,7 @@ Before each release the game was checked with:
 
 | Version | Highlights |
 |---|---|
+| **v5.6** | **Mathimal Workshop:** draw your own Mathimals on a 12×12 grid, set their powers, hatch, evolve, battle, duel and trade them. Design briefs in fractions, symmetry, coordinates, area, ratio and percentages earn new colours and stamps. Printable A4 cards. Three new medals; save code v12. Network protocol 7: both laptops need v5.6 to play together |
 | **v5.5.1** | After a missed general-knowledge question, the right answer stays on screen until you press CONTINUE (or Enter), in battles, duels and the Twin Vault |
 | **v5.5** | **No timers or speed rewards anywhere.** Show Me rescues, strategy moves, Tideglass Harbour, Waka Star Voyage, and a solo route to Reefwarden. Isles battles have their own scenery. Fixed: review cards lost their clocks, bars and choices; Enter didn't submit a review answer; extra practice stopped when the weakest skill was a locked topic. The Timer Ball is now the Patience Ball, and Lightning Brain is now Deep Thinker. Four new medals; save code v11. Network protocol 6: both laptops need v5.5 to play together |
 | **v5.4** | **Tideglass Isles:** three new species, the Reefwarden raid, touch controls, player slots, a learning report, the Nursery egg, and saves that remember where you were. Save code v10; network protocol 5 |

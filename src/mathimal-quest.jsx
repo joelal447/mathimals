@@ -4,6 +4,7 @@ import { genGkQuestion, gkTierFor, GK_CATS, GK_BANK } from "./gk.js";
 import { modelFor, ShowMe, ReviewCard, strategyQuestion, strategiesFor } from "./learn.jsx";
 import { PROJECTS, PROJECT_IDS, HarbourPanel, emptyHarbour, cleanHarbour } from "./harbour.jsx";
 import { VOYAGES, VoyagePanel, genLeg } from "./voyage.jsx";
+import { WorkshopPanel, emptyWorkshop, cleanWorkshop, collectDesigns, registerDesign, cleanDesign, isCustom, designOf, adoptDesigns, designNums, readDesign, designKey, BRIEFS, REWARDS, newBrief, remixDesign, blankDesign } from "./workshop.jsx";
 import { createRoot } from "react-dom/client";
 import { openRoom, makeRoomCode, cleanRoomCode, netMode, NET_PROTOCOL as BASE_PROTOCOL } from "./net.js";
 
@@ -16,9 +17,9 @@ import { openRoom, makeRoomCode, cleanRoomCode, netMode, NET_PROTOCOL as BASE_PR
 
 /* ---------------- Pixel sprite engine ---------------- */
 
-const NET_PROTOCOL = BASE_PROTOCOL + 2; // v5.5: no speed in duels, raids or team-ups
+const NET_PROTOCOL = BASE_PROTOCOL + 3; // v5.6: creatures can bring their own design
 const ISLES = 4;
-const SPRITES = {
+export const SPRITES = {
   skiffin:{colors:{a:"#28cee3",b:"#136990",w:"#e1fffa",k:"#142338",y:"#ffcf58"},rows:[
     "......aa....",".....aba....","...aaaaaaa..","..aawwwwaaa.",".aawkkwwkkw.",".bawwwyywww.",".bbaawwwwaa.","aabbbaaaabb.","ab.bbbbbbb.a","....b...b.ba","...yy...yy..","............"]},
   coralyn:{colors:{a:"#ff7869",b:"#b63e66",w:"#ffeac4",k:"#241e46",y:"#fbba39"},rows:[
@@ -384,7 +385,7 @@ function Sprite({ name, size = 96, flip = false, hue = 0, colorsOverride = null,
 
 /* ---------------- Creature dex with evolutions ---------------- */
 
-const TYPE_COLORS = {
+export const TYPE_COLORS = {
   fire: "#f97316", water: "#38bdf8", grass: "#4ade80",
   electric: "#facc15", rock: "#a8a29e", ghost: "#c084fc", dragon: "#2dd4bf",
   ice: "#7dd3fc", psychic: "#f472b6",
@@ -402,7 +403,7 @@ function typeMult(att, def) {
   return 1;
 }
 
-const DEX = {
+export const DEX = {
   embercub: {
     name: "Embercub", type: "fire", hp: 24, atk: 6, sprite: "embercub",
     moves: ["Ember Dash", "Flame Burst"],
@@ -491,7 +492,7 @@ const DEX = {
   reefwarden: {name:"Reefwarden", type:"dragon", hp:36, atk:8, sprite:"reefwarden", moves:["Shell Slam","King Tide"], evoName:"Reefwarden", evoColors:{a:"#36ffd9",b:"#39469e",y:"#ffd96c"},legendary:true},
 };
 
-const SPECIES_LIST = Object.keys(DEX);
+export const SPECIES_LIST = Object.keys(DEX);
 const REGULAR_SPECIES = SPECIES_LIST.filter((s) => !DEX[s].legendary && !DEX[s].gift);
 const ORIGINALS = REGULAR_SPECIES.filter(s => !["skiffin","coralyn","voltide"].includes(s));
 const LEGEND_UNLOCK_COUNT = ORIGINALS.length; // catch every regular species
@@ -504,7 +505,7 @@ const nextBattleId = () => battleSeq++;
 
 /* ---------------- Version & persistence ---------------- */
 
-const GAME_VERSION = "v5.5.1";
+const GAME_VERSION = "v5.6";
 
 /* Player profile: the name shown in the game, and which questions battles ask.
    "maths" = adaptive maths (the original game); "gk" = grown-up general knowledge. */
@@ -525,7 +526,7 @@ const QMODES = ["maths", "gk"];
 const REGION_NAMES = ["Meadow", "Ember Caves", "Frozen Peaks", "Twin Vault", "Tideglass Isles"];
 const EMOTES = ["👋", "😄", "👍", "❤️", "🎉", "❓"];
 const monSig = (m) => (m ? [m.id, m.species, m.level, m.xp, m.atk, m.maxHp, m.shiny ? 1 : 0, m.evolved ? 1 : 0].join(".") : "-");
-const monWire = (m) => ({ id: m.id, species: m.species, level: m.level, xp: m.xp, maxHp: m.maxHp, hp: m.hp, atk: m.atk, shiny: !!m.shiny, evolved: !!m.evolved });
+const monWire = (m) => ({ id: m.id, species: m.species, level: m.level, xp: m.xp, maxHp: m.maxHp, hp: m.hp, atk: m.atk, shiny: !!m.shiny, evolved: !!m.evolved, design: designOf(m.species) });
 const TX_LOG_MAX = 80;
 const TX_PENDING_MAX = 20;
 const GIFTS = [
@@ -675,7 +676,7 @@ const MAPS = [
     "XGVGGGGGGGPGGTTTGGGX",
     "XGTTGGGGGGPGGTTTGGGX",
     "XGTTYGGGGGPGGGGGGGGX",
-    "XGGGGGGGKMPGGGGGG$GX",
+    "XGGGGGGGKMP+GGGGG$GX",
     "XXXXXXXXXXXXXXXXXXXX",
   ].map((r) => r.split("")),
   [
@@ -1021,6 +1022,7 @@ function cleanMon(raw, usedIds) {
 /* Validate a whole save. Returns a clean, playable state or null (nothing applied). */
 function validateState(raw) {
   if (!raw || typeof raw !== "object") return null;
+  if (Array.isArray(raw.designs)) raw.designs.slice(0, 600).forEach(registerDesign); // before the creatures that use them
   const used = new Set();
   const mons = (arr, max) => (Array.isArray(arr) ? arr.slice(0, max) : []).map((m) => cleanMon(m, used)).filter(Boolean);
   let team = mons(raw.team, 50);
@@ -1073,6 +1075,7 @@ function validateState(raw) {
     xpShare: raw.xpShare === true,
     checkpoint: raw.checkpoint,
     harbour: cleanHarbour(raw.harbour),
+    workshop: cleanWorkshop(raw.workshop),
     voyages: clampInt(raw.voyages, 0, VOYAGES.length, 0),
     lineage: REGULAR_SPECIES.includes(raw.lineage) && eggs.length ? raw.lineage : null,
     playerName: cleanName(raw.playerName),
@@ -1103,20 +1106,22 @@ function cleanPending(list) {
 }
 
 /* 32-bit FNV-1a: a much stronger typo check than the old one */
-function fnv32(s) {
+export function fnv32(s) {
   let h = 0x811c9dc5;
   for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 0x01000193) >>> 0; }
   return h >>> 0;
 }
 
-/* Save code v11 (adds the harbour, voyages and learning feats): digits and dots only (so capitals don't matter), and it holds
+const CUSTOM_BASE = 1000; // in save codes, species 1000 and up are Workshop designs, listed at the end of the code
+/* Save code v12 (adds Workshop designs): digits and dots only (so capitals don't matter), and it holds
    the checkpoint and nursery lineage plus box, items, resources, eggs, exact stats, partial tables. */
 function encodeFullCode(st) {
   const flags = (st.badge1 ? 1 : 0) + (st.badge2 ? 2 : 0) + (st.champion ? 4 : 0) + (st.xpShare ? 8 : 0);
   const mask = (keys, has) => keys.reduce((acc, k, i) => acc + (has(k) ? Math.pow(2, i) : 0), 0);
-  const monNums = (m) => [SPECIES_LIST.indexOf(m.species), m.level, m.xp, m.maxHp, Math.max(0, m.hp), m.atk, (m.shiny ? 1 : 0) + (m.evolved ? 2 : 0)];
+  const ws = cleanWorkshop(st.workshop), designs = collectDesigns([...st.team, ...st.box], ws), dKeys = designs.map(designKey);
+  const monNums = (m) => [isCustom(m.species) ? CUSTOM_BASE + dKeys.indexOf(m.species) : SPECIES_LIST.indexOf(m.species), m.level, m.xp, m.maxHp, Math.max(0, m.hp), m.atk, (m.shiny ? 1 : 0) + (m.evolved ? 2 : 0)];
   const nums = [
-    11, st.skill, st.coins, flags,
+    12, st.skill, st.coins, flags,
     ...ITEM_KEYS.map((k) => st.inv[k] || 0),
     ...RES_KEYS.map((k) => st.resources[k] || 0),
     st.rivalStage, mask(SPECIES_LIST, (sp) => st.seen[sp]), mask(SPECIES_LIST, (sp) => st.caught[sp]),
@@ -1138,6 +1143,9 @@ function encodeFullCode(st) {
     // v11 additions
     ...FEAT_KEYS_V11.map((k) => Math.min(9999999, (st.feats && st.feats[k]) || 0)), st.voyages || 0,
     PROJECT_IDS.length, ...PROJECT_IDS.flatMap((k) => { const h = (st.harbour || {})[k] || {}; return [h.s || 0, h.a || 0, h.b || 0]; }),
+    // v12 additions: designs, then the six slots (drawing, hatched version, times hatched) and briefs done
+    designs.length, ...designs.flatMap(designNums),
+    ...ws.slots.flatMap((x) => (x ? [dKeys.indexOf(designKey(cleanDesign(x.d))) + 1, x.key ? dKeys.indexOf(x.key) + 1 : 0, x.h] : [0, 0, 0])), ws.done,
   ];
   const body = nums.join(".");
   return "MQ" + body + "Z" + fnv32(body);
@@ -1169,7 +1177,7 @@ function decodeFullCode(n) {
     const out = [];
     for (let k = 0; k < count; k++) {
       const [s, level, xp, maxHp, hp, atk, f] = [take(), take(), take(), take(), take(), take(), take()];
-      out.push({ species: SPECIES_LIST[s], level, xp, maxHp, hp, atk, shiny: (f & 1) === 1, evolved: (f & 2) === 2 });
+      out.push({ species: s >= CUSTOM_BASE ? s : SPECIES_LIST[s], level, xp, maxHp, hp, atk, shiny: (f & 1) === 1, evolved: (f & 2) === 2 });
     }
     return out;
   };
@@ -1200,6 +1208,13 @@ function decodeFullCode(n) {
     const pn = take(); if (pn > 20) throw new Error("harbour");
     raw.harbour = {}; for (let k = 0; k < pn; k++) { const h = { s: take(), a: take(), b: take() }; if (PROJECT_IDS[k]) raw.harbour[PROJECT_IDS[k]] = h; }
   }
+  if (n[0] >= 12) {
+    const dn = take(); if (dn > 600) throw new Error("designs");
+    raw.designs = Array.from({ length: dn }, () => cleanDesign(readDesign(take)));
+    const keys = raw.designs.map((d) => (d ? registerDesign(d) : null));
+    [...raw.team, ...raw.box].forEach((m) => { if (typeof m.species === "number") m.species = keys[m.species - CUSTOM_BASE]; });
+    raw.workshop = { slots: Array.from({ length: 6 }, () => { const [d, k, h] = [take(), take(), take()]; return d ? { d: raw.designs[d - 1], key: k ? keys[k - 1] : null, h } : null; }), done: take() };
+  }
   if (i !== n.length) throw new Error("extra");
   return raw;
 }
@@ -1213,7 +1228,7 @@ function readSaveCode(code) {
     // every number must be a real, sensible whole number (blocks empty or giant values)
     if (!tokens.every((t) => /^\d{1,7}$/.test(t))) return null;
     const n = tokens.map(Number);
-    if (n[0] === 7 || n[0] === 8 || n[0] === 9 || n[0] === 10 || n[0] === 11) {
+    if (n[0] === 7 || n[0] === 8 || n[0] === 9 || n[0] === 10 || n[0] === 11 || n[0] === 12) {
       if (fnv32(m[1]) !== Number(m[2])) return null;
       const state = validateState(decodeFullCode(n));
       return state ? { state, legacy: false } : null;
@@ -1360,7 +1375,7 @@ const OP_LABELS = {
   add: "Addition", sub: "Subtraction", mul: "Multiplication",
   div: "Division", missing: "Missing number", word: "Word problems",
   money: "Money ($)", time: "Telling time", fraction: "Fractions", place: "Place value & patterns",
-  gk: "General knowledge", voyage: "Coordinates, direction & scale",
+  gk: "General knowledge", voyage: "Coordinates, direction & scale", design: "Design briefs",
 };
 
 /* ---------------- Topic questions (v4.3) ----------------
@@ -1660,6 +1675,10 @@ const MEDALS = [
   { id: "harbour6", emoji: "🏗", name: "Harbour Master", desc: "Build all 6 harbour projects", coins: 100, need: ["harbourKinds", 6] },
   { id: "harbour18", emoji: "🌉", name: "Grand Designer", desc: "Finish every stage of the harbour", coins: 250, need: ["harbourStages", 18] },
   { id: "voyage5", emoji: "🛶", name: "Star Navigator", desc: "Light all 5 voyage stars", coins: 150, need: ["voyages", 5] },
+  // v5.6
+  { id: "invent1", emoji: "🎨", name: "Inventor", desc: "Hatch a Mathimal you designed", coins: 60, need: ["invented", 1] },
+  { id: "brief6", emoji: "📐", name: "Brief Solver", desc: "Complete 6 design briefs", coins: 80, need: ["briefs", 6] },
+  { id: "brief18", emoji: "🖌", name: "Master Designer", desc: "Earn every Workshop colour and stamp", coins: 200, need: ["briefs", 18] },
 ];
 const MEDAL_IDS = MEDALS.map((m) => m.id);
 const medalProgress = (m, ctx) => { const [k, n] = m.need; return [Math.min(n, ctx[k] || 0), n]; };
@@ -2730,7 +2749,7 @@ function duelMon(raw, slot) {
   };
 }
 const duelTeam = (list, side) => (Array.isArray(list) ? list : []).slice(0, DUEL_SIZE).map((m, i) => duelMon(m, side * 10 + i + 1)).filter(Boolean);
-const duelWire = (mons) => mons.map((m) => ({ species: m.species, evolved: !!m.evolved, shiny: !!m.shiny }));
+const duelWire = (mons) => mons.map((m) => ({ species: m.species, evolved: !!m.evolved, shiny: !!m.shiny, design: designOf(m.species) }));
 function addXp(m, amount) {
   const mon = { ...m, xp: m.xp + amount };
   while (mon.level < MAX_LEVEL && mon.xp >= xpToNext(mon)) {
@@ -3261,6 +3280,7 @@ function TileView({ ch, x, y }) {
   const base = { position: "absolute", left: x * TILE, top: y * TILE, width: TILE, height: TILE };
   const checker = (x + y) % 2 === 0;
   switch (ch) {
+    case "+": return <div style={{...base,background:"#7c3aed",fontSize:26,textAlign:"center",lineHeight:"36px"}}>🎨</div>;
     case "&": case "*": return <div style={{...base,background:ch==="&"?"#0f766e":"#1d4ed8",fontSize:26,textAlign:"center",lineHeight:"36px"}}>{ch==="&"?"🏗":"🛶"}</div>;
     case "~": case "^": return <div style={{...base,background:"#143451",color:ch==="~"?"#4bfcff":"#ffac32",fontSize:28,textAlign:"center"}}>◆</div>;
     case "G":
@@ -3494,16 +3514,16 @@ const WorldGrid = React.memo(function WorldGrid({ region }) {
 
 /* ---------------- Modal shell ---------------- */
 
-function Modal({ children, wide }) {
+function Modal({ children, wide, huge }) {
   return (
     <div style={{
       position: "absolute", inset: 0, zIndex: 30, background: "rgba(15,23,42,0.75)",
       display: "flex", alignItems: "center", justifyContent: "center",
     }}>
       <div style={{
-        background: "#fffbe6", border: "4px solid #1f2937", borderRadius: 14, padding: 22,
-        fontFamily: FONT, textAlign: "center", maxWidth: wide ? 560 : 430, width: "90%",
-        animation: "popIn 0.3s", maxHeight: "85%", overflowY: "auto",
+        background: "#fffbe6", border: "4px solid #1f2937", borderRadius: 14, padding: huge ? 14 : 22,
+        fontFamily: FONT, textAlign: "center", maxWidth: huge ? 1000 : wide ? 560 : 430, width: huge ? "94%" : "90%", boxSizing: huge ? "border-box" : undefined,
+        animation: "popIn 0.3s", maxHeight: huge ? "96%" : "85%", overflowY: "auto",
       }}>
         {children}
       </div>
@@ -3538,6 +3558,8 @@ export default function App() {
   const [harbour, setHarbour] = useState(emptyHarbour);
   const [voyages, setVoyages] = useState(0); // stars lit, 0-5
   const [harbourOpen, setHarbourOpen] = useState(false);
+  const [workshop, setWorkshop] = useState(emptyWorkshop);
+  const [workOpen, setWorkOpen] = useState(false);
   const [voyageOpen, setVoyageOpen] = useState(false);
   const [steps, setSteps] = useState(0);
   const [seen, setSeen] = useState({});
@@ -3705,8 +3727,9 @@ export default function App() {
     toastTimer.current = setTimeout(() => setToast(""), ms);
   }, []);
 
-  const markSeen = useCallback((sp) => setSeen((s) => (s[sp] ? s : { ...s, [sp]: true })), []);
+  const markSeen = useCallback((sp) => isCustom(sp) || setSeen((s) => (s[sp] ? s : { ...s, [sp]: true })), []);
   const markCaught = useCallback((sp) => {
+    if (isCustom(sp)) return; // the Dex only counts the game's own species
     setSeen((s) => ({ ...s, [sp]: true }));
     setCaught((c) => (c[sp] ? c : { ...c, [sp]: true }));
   }, []);
@@ -3752,6 +3775,7 @@ export default function App() {
     const ctx = {
       ...feats,
       duelWins: duelRec.w, voyages,
+      invented: workshop.slots.filter((x) => x && x.h).length, briefs: workshop.done,
       harbourKinds: PROJECT_IDS.filter((k) => harbour[k].s).length, harbourStages: PROJECT_IDS.reduce((n, k) => n + harbour[k].s, 0),
       vaultClears: vaultRec.n,
       stars: TABLE_NUMS.filter((t) => (tables[t] || 0) >= 10).length,
@@ -3871,11 +3895,11 @@ export default function App() {
       sendQueuedAcks(); // confirmations go out only after the change is stored
     }, delay);
     return () => clearTimeout(id);
-  }, [screen, team, box, coins, inv, badge1, badge2, champion, rivalStage, seen, caught, towerBest, tables, skill, redeemed, resources, eggs, luckyWins, xpShare, ownedOutfits, outfit, topicBadges, topicProgress, feats, medals, playerName, qmode, gkCorrect, txLog, pendingTx, duelRec, vaultRec, pos, region, lineage, harbour, voyages]);
+  }, [screen, team, box, coins, inv, badge1, badge2, champion, rivalStage, seen, caught, towerBest, tables, skill, redeemed, resources, eggs, luckyWins, xpShare, ownedOutfits, outfit, topicBadges, topicProgress, feats, medals, playerName, qmode, gkCorrect, txLog, pendingTx, duelRec, vaultRec, pos, region, lineage, harbour, voyages, workshop]);
 
   // Everything that makes up an adventure — used for auto-save AND save codes.
   function durableState() {
-    return { harbour, voyages, lineage, checkpoint: region === VAULT ? null : { region, ...pos }, team, box, coins, inv, badge1, badge2, champion, rivalStage, seen, caught, towerBest, tables, skill, redeemed, resources, eggs, luckyWins, xpShare, ownedOutfits, outfit, topicBadges, topicProgress, feats, medals, playerName, qmode, gkCorrect, txLog, pendingTx, duelRec, vaultRec };
+    return { workshop, designs: collectDesigns([...team, ...box], workshop, pendingTx), harbour, voyages, lineage, checkpoint: region === VAULT ? null : { region, ...pos }, team, box, coins, inv, badge1, badge2, champion, rivalStage, seen, caught, towerBest, tables, skill, redeemed, resources, eggs, luckyWins, xpShare, ownedOutfits, outfit, topicBadges, topicProgress, feats, medals, playerName, qmode, gkCorrect, txLog, pendingTx, duelRec, vaultRec };
   }
 
   // Apply a state that has ALREADY passed validateState().
@@ -3900,7 +3924,7 @@ export default function App() {
       && (cp.region !== 2 || (st.badge2 && Object.keys(st.caught).length >= SPECIES_TO_CATCH))
       && Number.isInteger(cp.x) && Number.isInteger(cp.y) && cp.x >= 0 && cp.x < COLS && cp.y >= 0 && cp.y < ROWS
       && !SOLID.has(MAPS[cp.region][cp.y][cp.x]) && !"<>{}".includes(MAPS[cp.region][cp.y][cp.x]);
-    setLineage(st.lineage || null); setHarbour(st.harbour || emptyHarbour()); setVoyages(st.voyages || 0); setHarbourOpen(false); setVoyageOpen(false);
+    setLineage(st.lineage || null); setHarbour(st.harbour || emptyHarbour()); setVoyages(st.voyages || 0); setHarbourOpen(false); setVoyageOpen(false); setWorkshop(st.workshop || emptyWorkshop()); setWorkOpen(false);
     setRegion(safe ? cp.region : 0); setPos(safe ? { x: cp.x, y: cp.y } : { x: 10, y: 12 }); setSteps(0);
     play("caught");
     setScreen("world");
@@ -4237,8 +4261,8 @@ export default function App() {
   const mountMon = riding ? team.find((m) => m.id === riding) : null;
   const presence = () => ({
     t: "pos", name: playerName, outfit, qmode, region, x: pos.x, y: pos.y, facing,
-    mount: mountMon ? monVisual(mountMon) : null, scr: screen === "battle" || screen === "duel" ? "battle" : "world",
-    lead: team[0] ? { species: team[0].species, level: team[0].level } : null,
+    mount: mountMon ? { ...monVisual(mountMon), design: designOf(mountMon.species) } : null, scr: screen === "battle" || screen === "duel" ? "battle" : "world",
+    lead: team[0] ? { species: team[0].species, level: team[0].level, design: designOf(team[0].species) } : null,
   });
   const netHelloRef = useRef(() => {});
   const helloSentRef = useRef(false);
@@ -4273,7 +4297,7 @@ export default function App() {
     if (partner.region === VAULT) { showToast(`🏛 ${partnerTag} is inside the Twin Vault. Enter together through the gate in the Meadow.`, 3600); return; }
     if (!regionOpen(partner.region)) { showToast(`🔒 ${partnerTag} is in the ${REGION_NAMES[partner.region]}, which you haven't unlocked yet.`, 3200); return; }
     const map = MAPS[partner.region];
-    const plain = (x, y) => x >= 0 && y >= 0 && x < COLS && y < ROWS && !SOLID.has(map[y][x]) && !"HDEQVMKYOU><}{$@%#".includes(map[y][x]);
+    const plain = (x, y) => x >= 0 && y >= 0 && x < COLS && y < ROWS && !SOLID.has(map[y][x]) && !"HDEQVMKYOU><}{$@%#+".includes(map[y][x]);
     const spots = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [-1, 1], [1, -1], [-1, -1], [2, 0], [-2, 0], [0, 2], [0, -2]];
     const hit = spots.map(([dx, dy]) => [partner.x + dx, partner.y + dy]).find(([x, y]) => plain(x, y));
     const [tx, ty] = hit || [partner.x, partner.y];
@@ -4433,6 +4457,7 @@ export default function App() {
 
   // Every message from the other laptop lands here (re-bound each render, so state is fresh)
   netHandlerRef.current = (m) => {
+    adoptDesigns(m);
     if (typeof window !== "undefined" && window.__mqTrace) window.__mqTrace.push(m.t + (m.id ? ":" + m.id : ""));
     switch (m.t) {
       case "hello":
@@ -4570,6 +4595,38 @@ export default function App() {
     play(fresh ? "levelup" : "correct");
     showToast(`🏗 ${PROJECTS.find((p) => p.id === id).name} ${fresh ? (stage === 1 ? "built" : "upgraded") : "redesigned"}! +${coin} coins`, 2600);
   }
+  /* ---- Mathimal Workshop ---- */
+  function onBriefDone(firstGo) {
+    const coin = 40 + (firstGo ? 10 : 0), r = REWARDS[workshop.done];
+    setWorkshop((w) => ({ ...w, done: w.done + 1 }));
+    setCoins((c) => addCap(c, coin, COIN_MAX));
+    recordStat("design", firstGo);
+    play("levelup");
+    showToast(`📐 Brief complete! +${coin} coins${r !== undefined ? " and something new to draw with" : ""}`, 3000);
+  }
+  // Changing a hatched design changes the ones you own; a copy you traded away stays as it was
+  function updateDesign(i, d) {
+    const slot = workshop.slots[i], key = registerDesign(d);
+    if (!slot || !key || !slot.key) return;
+    if (trade || pendingRef.current.some((r) => r.k === "trade")) { showToast("Finish your trade first, then update the design.", 3000); return; }
+    const was = DEX[slot.key], now = DEX[key], old = slot.key;
+    const swap = (m) => { if (m.species !== old) return m; const maxHp = Math.max(1, m.maxHp + now.hp - was.hp); return { ...m, species: key, name: m.evolved ? now.evoName : now.name, type: now.type, maxHp, hp: Math.min(maxHp, m.hp), atk: Math.max(1, m.atk + now.atk - was.atk) }; };
+    appTeamRef.current = appTeamRef.current.map(swap); setTeam((t) => t.map(swap));
+    boxRef.current = boxRef.current.map(swap); setBox((b) => b.map(swap));
+    setWorkshop((w) => ({ ...w, slots: w.slots.map((x, k) => (k === i && x ? { ...x, d, key } : x)) }));
+    play("levelup"); showToast(`🎨 ${now.name} has a new look!`, 2600);
+  }
+  function hatchDesign(i, d, low) {
+    const slot = workshop.slots[i], key = registerDesign(d), cost = slot && slot.h ? 100 : 0;
+    if (!slot || !key || coins < cost) { play("wrong"); return; }
+    if (team.length >= TEAM_MAX && box.length >= BOX_MAX) { showToast("📦 Your Box is full. Make some room first!", 3000); return; }
+    const mon = makeMon(key, low ? 5 : Math.max(5, Math.min(MAX_LEVEL, avgLevel))), dest = handleCatch(mon);
+    if (dest === "full") { showToast("📦 Your Box is full. Make some room first!", 3000); return; }
+    if (cost) setCoins((c) => Math.max(0, c - cost));
+    setWorkshop((w) => ({ ...w, slots: w.slots.map((x, k) => (k === i && x ? { ...x, d, key, h: x.h + 1 } : x)) }));
+    flushNowRef.current = true;
+    play("caught"); showToast(`🥚 ${mon.name} hatched${dest === "box" ? " and went to your Box" : " and joined your team"}!`, 3600);
+  }
   function onVoyage(i) {
     const fresh = i >= voyages;
     if (fresh) setVoyages(i + 1);
@@ -4663,7 +4720,7 @@ export default function App() {
   coopHandlerRef.current = (m) => {
     switch (m.t) {
       case "coopInvite":
-        if (!partnerOkNow() || screen !== "world" || harbourOpen || voyageOpen || trade || coopWait || duelSetup || duelWait || dgInvite || dgWait || dgPad || dgLock) { netSend({ t: "coopNo", id: m.id, busy: true }); break; }
+        if (!partnerOkNow() || screen !== "world" || harbourOpen || voyageOpen || workOpen || trade || coopWait || duelSetup || duelWait || dgInvite || dgWait || dgPad || dgLock) { netSend({ t: "coopNo", id: m.id, busy: true }); break; }
         setCoopInvite({ id: m.id, expedition:!!m.expedition, kind: m.kind === "raid" ? "raid" : "team" });
         play("encounter");
         break;
@@ -4797,7 +4854,7 @@ export default function App() {
     switch (m.t) {
       case "duelInvite": {
         const wire = (Array.isArray(m.team) ? m.team : []).slice(0, DUEL_SIZE).filter((x) => x && DEX[x.species]).map((x) => ({ species: x.species, evolved: x.evolved === true, shiny: x.shiny === true }));
-        if (!partnerOkNow() || screen !== "world" || harbourOpen || voyageOpen || trade || coopWait || coopInvite || duelSetup || duelWait || dgInvite || dgWait || dgPad || dgLock || !wire.length || !team.length) { netSend({ t: "duelNo", id: m.id, busy: true }); break; }
+        if (!partnerOkNow() || screen !== "world" || harbourOpen || voyageOpen || workOpen || trade || coopWait || coopInvite || duelSetup || duelWait || dgInvite || dgWait || dgPad || dgLock || !wire.length || !team.length) { netSend({ t: "duelNo", id: m.id, busy: true }); break; }
         const need = Math.min(wire.length, team.length);
         setDuelSetup({ mode: "answer", id: m.id, hc: clampInt(m.hc, -30, 30, 0), theirs: wire, picks: team.slice(0, need).map((x) => x.id) });
         play("encounter");
@@ -5023,7 +5080,7 @@ export default function App() {
     if (typeof m.id !== "string" || m.id.length > 24) return;
     switch (m.t) {
       case "dgInvite":
-        if (!partnerOkNow() || screen !== "world" || harbourOpen || voyageOpen || trade || coopWait || coopInvite || duelSetup || duelWait || dgInvite || dgWait || dgPad || dgLock) { netSend({ t: "dgNo", id: m.id, busy: true }); break; }
+        if (!partnerOkNow() || screen !== "world" || harbourOpen || voyageOpen || workOpen || trade || coopWait || coopInvite || duelSetup || duelWait || dgInvite || dgWait || dgPad || dgLock) { netSend({ t: "dgNo", id: m.id, busy: true }); break; }
         setDgPrompt(false);
         setDgInvite({ id: m.id });
         play("encounter");
@@ -5072,7 +5129,7 @@ export default function App() {
       const tg = e.target;
       const typing = tg && (tg.tagName === "INPUT" || tg.tagName === "TEXTAREA" || tg.isContentEditable);
       if (typing && k !== "escape") return; // letters typed into a box are just letters
-      const modalOpen = gymPrompt || elitePrompt || rivalPrompt || shopOpen || saveOpen || dashOpen || dexOpen || boxOpen || towerPrompt || tablesOpen || cardOpen || minePrompt || craftOpen || topicPrompt || medalsOpen || netOpen || trade || giftOpen || coopInvite || duelSetup || dgPrompt || dgInvite || dgPad || dgLock || harbourOpen || voyageOpen;
+      const modalOpen = gymPrompt || elitePrompt || rivalPrompt || shopOpen || saveOpen || dashOpen || dexOpen || boxOpen || towerPrompt || tablesOpen || cardOpen || minePrompt || craftOpen || topicPrompt || medalsOpen || netOpen || trade || giftOpen || coopInvite || duelSetup || dgPrompt || dgInvite || dgPad || dgLock || harbourOpen || voyageOpen || workOpen;
       if (emoteBar && /^[1-6]$/.test(k)) { e.preventDefault(); sendEmote(EMOTES[Number(k) - 1]); return; }
       if (k === "g") { if (!modalOpen || netOpen) { e.preventDefault(); setNetOpen((o) => !o); } return; }
       if (k === "e") { if (!modalOpen && connected) { e.preventDefault(); setEmoteBar((o) => !o); } return; }
@@ -5083,7 +5140,7 @@ export default function App() {
         e.preventDefault(); setOpen((d) => !d); return;
       }
       if (k === "h") { if (!modalOpen) { e.preventDefault(); setHudMin((d) => !d); } return; }
-      if (k === "escape") { setHarbourOpen(false); setVoyageOpen(false); setShopOpen(false); setSaveOpen(false); setDashOpen(false); setDexOpen(false); setBoxOpen(false); setTablesOpen(false); setTowerPrompt(null); setCardOpen(false); setMinePrompt(null); setCraftOpen(false); setMedalsOpen(false); setNetOpen(false); setEmoteBar(false); setGiftOpen(false); if (trade) cancelTrade(); if (duelSetup) closeDuelSetup(); if (dgPrompt) setDgPrompt(false); if (dgPad) setDgPad(null); if (dgLock) { dgLockOffRef.current = true; setDgLock(null); } if (topicPrompt) { setPos(topicPrompt.back); setTopicPrompt(null); } return; }
+      if (k === "escape") { setWorkOpen(false); setHarbourOpen(false); setVoyageOpen(false); setShopOpen(false); setSaveOpen(false); setDashOpen(false); setDexOpen(false); setBoxOpen(false); setTablesOpen(false); setTowerPrompt(null); setCardOpen(false); setMinePrompt(null); setCraftOpen(false); setMedalsOpen(false); setNetOpen(false); setEmoteBar(false); setGiftOpen(false); if (trade) cancelTrade(); if (duelSetup) closeDuelSetup(); if (dgPrompt) setDgPrompt(false); if (dgPad) setDgPad(null); if (dgLock) { dgLockOffRef.current = true; setDgLock(null); } if (topicPrompt) { setPos(topicPrompt.back); setTopicPrompt(null); } return; }
       if (modalOpen) return;
       let dx = 0, dy = 0;
       if (k === "arrowup" || k === "w") dy = -1;
@@ -5104,7 +5161,7 @@ export default function App() {
       if (riding && region !== VAULT) {
         const fx2 = nx + dx, fy2 = ny + dy;
         const midTile = MAPS[region][ny][nx];
-        const plain = !"HDEQVMKYOU><}{$@%#J~^&*".includes(midTile);
+        const plain = !"HDEQVMKYOU><}{$@%#J~^&*+".includes(midTile);
         if (plain && fx2 >= 0 && fy2 >= 0 && fx2 < COLS && fy2 < ROWS && !SOLID.has(MAPS[region][fy2][fx2])) {
           nx = fx2; ny = fy2;
         }
@@ -5151,6 +5208,7 @@ export default function App() {
         return;
       }
       if (region === VAULT) { if (dgStepRef.current) dgStepRef.current(t); return; }
+      if (t === "+") { setWorkOpen(true); play("select"); return; }
       if (t === "&") { setHarbourOpen(true); play("select"); return; }
       if (t === "*") {
         if (!harbour.jetty.s) showToast("🛶 The waka needs somewhere to tie up. Build the Jetty at the Harbour Office first!", 3600);
@@ -5197,7 +5255,7 @@ export default function App() {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [screen, region, badge1, badge2, champion, caughtCount, rivalStage, night, avgLevel, skill, steps, gymPrompt, elitePrompt, rivalPrompt, shopOpen, saveOpen, dashOpen, dexOpen, boxOpen, towerPrompt, tablesOpen, cardOpen, minePrompt, craftOpen, harbourOpen, voyageOpen, harbour, legendAwake, riding, activeRivalSpot, showToast, topicPrompt, medalsOpen, topicBadges, netOpen, trade, giftOpen, emoteBar, connected, coopInvite, duelSetup, dgPrompt, dgInvite, dgPad, dgLock, dgRun]); // eslint-disable-line
+  }, [screen, region, badge1, badge2, champion, caughtCount, rivalStage, night, avgLevel, skill, steps, gymPrompt, elitePrompt, rivalPrompt, shopOpen, saveOpen, dashOpen, dexOpen, boxOpen, towerPrompt, tablesOpen, cardOpen, minePrompt, craftOpen, harbourOpen, voyageOpen, workOpen, harbour, legendAwake, riding, activeRivalSpot, showToast, topicPrompt, medalsOpen, topicBadges, netOpen, trade, giftOpen, emoteBar, connected, coopInvite, duelSetup, dgPrompt, dgInvite, dgPad, dgLock, dgRun]); // eslint-disable-line
 
   function onBattleEnd(result) {
     graceRef.current = 4;
@@ -5389,7 +5447,7 @@ export default function App() {
   /* ----- screens ----- */
 
   // Keep the newest full state handy so a closing tab (or another tab taking over) can save it instantly
-  window.gameScreen = frozen || (screen === "world" && (gymPrompt || elitePrompt || rivalPrompt || shopOpen || saveOpen || dashOpen || dexOpen || boxOpen || towerPrompt || tablesOpen || cardOpen || minePrompt || craftOpen || topicPrompt || medalsOpen || netOpen || trade || giftOpen || coopInvite || duelSetup || dgPrompt || dgInvite || dgPad || dgLock || harbourOpen || voyageOpen)) ? "panel" : screen;
+  window.gameScreen = frozen || (screen === "world" && (gymPrompt || elitePrompt || rivalPrompt || shopOpen || saveOpen || dashOpen || dexOpen || boxOpen || towerPrompt || tablesOpen || cardOpen || minePrompt || craftOpen || topicPrompt || medalsOpen || netOpen || trade || giftOpen || coopInvite || duelSetup || dgPrompt || dgInvite || dgPad || dgLock || harbourOpen || voyageOpen || workOpen)) ? "panel" : screen;
   latestSaveRef.current = screen !== "title" && screen !== "starter" && team.length ? { v: 2, ...durableState() } : null;
 
   if (frozen) {
@@ -6473,6 +6531,8 @@ export default function App() {
             </Modal>
           )}
 
+          {workOpen && <Modal huge><WorkshopPanel ws={workshop} setWs={setWorkshop} skill={skill} caught={caught} coins={coins} teamLevel={Math.max(5, Math.min(MAX_LEVEL, avgLevel))}
+            owned={(key) => [...team, ...box].some((m) => m.species === key)} onBrief={onBriefDone} onSave={updateDesign} onHatch={hatchDesign} onClose={() => setWorkOpen(false)} /></Modal>}
           {harbourOpen && <Modal wide><HarbourPanel harbour={harbour} onBuilt={onBuilt} onClose={() => setHarbourOpen(false)} /></Modal>}
           {voyageOpen && <Modal wide><VoyagePanel stars={voyages} lighthouse={harbour.light.s > 0} canSummon={canSummon} reefCaught={!!caught.reefwarden}
             onVoyage={onVoyage} onSummon={summonReef} onLeg={(ok, leg) => { play("correct"); recordStat("voyage", ok); window.noteResult({ op: "voyage", text: "" }, ok); }} onClose={() => setVoyageOpen(false)} /></Modal>}
@@ -7073,7 +7133,7 @@ function Frame({ children, muted, setMuted }) {
    ===================================================================== */
 
 let _webglOk = null;
-function hasWebGL() {
+export function hasWebGL() {
   if (_webglOk !== null) return _webglOk;
   try {
     const c = document.createElement("canvas");
@@ -7117,7 +7177,7 @@ class VoxBatch {
 /* Turn a 12x12 pixel sprite into a chunky voxel figure: pixels are extruded,
    thicker towards the middle of the silhouette so the model looks rounded.
    Eyes/mouth ("k") are painted on the FRONT face only. */
-function spriteToModel(sprite, { colorsOverride = null, hue = 0, height = 1 } = {}) {
+export function spriteToModel(sprite, { colorsOverride = null, hue = 0, height = 1 } = {}) {
   const colors = { ...sprite.colors, ...(colorsOverride || {}) };
   const rows = sprite.rows, H = rows.length, W = rows[0].length;
   const isF = (x, y) => y >= 0 && y < H && x >= 0 && x < W && colors[rows[y][x]] !== undefined;
@@ -7166,7 +7226,7 @@ function spriteToModel(sprite, { colorsOverride = null, hue = 0, height = 1 } = 
   return { group, mat, mesh, height };
 }
 
-function disposeObject(obj) {
+export function disposeObject(obj) {
   if (!obj) return;
   obj.traverse((o) => {
     if (o.isMesh || o.isPoints || o.isInstancedMesh) {
@@ -7718,6 +7778,14 @@ class WorldScene extends VoxScene {
           G.add(x, 0.42, z + 0.445, 0.5, 0.24, 0.05, "#bfdbfe");
           S.add(x + 0.28, 0.22, z + 0.445, 0.2, 0.44, 0.05, "#1e293b");
           break;
+        case "+": { // Mathimal Workshop: a paint-splashed shed
+          ground(x, z, pickC(PAL.grass, r), PAL.dirt);
+          S.add(x, 0.4, z, 0.88, 0.8, 0.84, "#ede9fe"); for (let i = 0; i < 4; i++) S.add(x, 0.85 + i * 0.1, z, 1 - i * 0.2, 0.1, 0.96, i % 2 ? "#6d28d9" : "#7c3aed");
+          S.add(x - 0.2, 0.26, z + 0.43, 0.24, 0.52, 0.05, "#4c1d95"); G.add(x + 0.2, 0.5, z + 0.43, 0.3, 0.3, 0.05, "#fde68a");
+          ["#ef4444", "#facc15", "#22c55e", "#38bdf8"].forEach((c, i) => S.add(x - 0.33 + i * 0.22, 0.73, z + 0.44, 0.13, 0.13, 0.05, c));
+          const tag = textSprite("WORKSHOP", "#fde047", 30); tag.position.set(x + 0.3, 1.75, z); this.mapGroup.add(tag);
+          break;
+        }
         case "K":
           ground(x, z, pickC(PAL.grass, r), PAL.dirt);
           S.add(x, 0.5, z, 0.8, 0.14, 0.8, "#a16207");
@@ -8412,7 +8480,7 @@ function Battle3D({ enemy, active, region, isNight, kind, enemyHurt, playerHurt,
   return <div ref={ref} style={{ position: "absolute", left: 0, right: 0, top: 0, bottom: 163, zIndex: 0 }} />;
 }
 
-if (typeof window !== "undefined") window.__mqDebug = { modelFor, strategyQuestion, strategiesFor, rollQuestion, genLeg, PROJECTS, VOYAGES, TOPIC_GEN, world: () => _worldScene, battle: () => _battleScene, MAPS, quality: QUALITY, readSaveCode, encodeFullCode, validateState, fnv32, dgClue, dgNewRun, genTopicQuestion, genQuestion, TOPICS, MEDALS, medalEarned, progressTier, sameFraction, BOX_MAX, BOX_STORE_MAX, rewardHash, REWARD_CODES, genGkQuestion, gkTierFor, GK_BANK, cleanName };
+if (typeof window !== "undefined") window.__mqDebug = { DEX, registerDesign, cleanDesign, designKey, BRIEFS, newBrief, remixDesign, blankDesign, cleanWorkshop, collectDesigns, modelFor, strategyQuestion, strategiesFor, rollQuestion, genLeg, PROJECTS, VOYAGES, TOPIC_GEN, world: () => _worldScene, battle: () => _battleScene, MAPS, quality: QUALITY, readSaveCode, encodeFullCode, validateState, fnv32, dgClue, dgNewRun, genTopicQuestion, genQuestion, TOPICS, MEDALS, medalEarned, progressTier, sameFraction, BOX_MAX, BOX_STORE_MAX, rewardHash, REWARD_CODES, genGkQuestion, gkTierFor, GK_BANK, cleanName };
 
 /* ---------------- Progress, review and touch controls ----------------
    Kept on this device, one record per player slot. */
@@ -8427,7 +8495,7 @@ if (typeof window !== "undefined") (() => {
   const persist = () => { try { localStorage.setItem(logKey, JSON.stringify(stats)); } catch (e) { /* practice is a bonus */ } };
   const lately = (v) => (v.last && v.last.length >= 4 ? [...v.last].filter((c) => c === "1").length / v.last.length : v.right / v.n);
   /* Shaky skills, weakest first. Judged on the last 10 answers, so a skill leaves the list once it's fixed. */
-  window.weakSkills = () => Object.entries(stats.skills).filter(([k, v]) => k !== "gk" && k !== "voyage" && v.n >= 4 && lately(v) < 0.75).sort((a, b) => lately(a[1]) - lately(b[1])).map(([k]) => k);
+  window.weakSkills = () => Object.entries(stats.skills).filter(([k, v]) => k !== "gk" && k !== "design" && k !== "voyage" && v.n >= 4 && lately(v) < 0.75).sort((a, b) => lately(a[1]) - lately(b[1])).map(([k]) => k);
   const keyOf = (q) => JSON.stringify([q.text, q.clock || 0, q.bar || 0, String(q.answer)]);
   window.noteResult = (q, ok) => {
     try {
